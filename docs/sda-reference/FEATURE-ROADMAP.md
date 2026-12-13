@@ -3109,7 +3109,7 @@ entries out. This epic reads them, starting with what stops a WSU array member f
 | E13a | **WSU detection, D names and arrays, E specifications.** Tell WSU source from `$SFGR` source; field name columns 7 - 12; array columns 13 - 18; array length, entries and decimals from the E specification; draw every element; WSU program specification lines are not errors; a clear message where an array has no usable length. | E11 | Done | 0.19.8 |
 | E13b | **Constant types P, F, D** and WSU continuation (any non-blank in column 80, once). | E13a | Done | 0.19.9 |
 | E13c | **WSU S specification entries** (format ID, reset keyboard, enter mode, priority, preprocess, review and insert indicators) in the parser, diagnostics and format panel. | E13a | Done | 0.19.10 |
-| E13d | **WSU rules** (edit codes J Y Z, indicators 01 - 89, data types, attribute combinations). | E13a | Open | - |
+| E13d | **WSU rules** (edit codes J Y Z, indicators 01 - 89, data types, attribute combinations). | E13a | In progress | - |
 | E13e | **Field lengths of ordinary WSU fields** from C specifications and from the I specifications of the file definition members. | E13a | Open | - |
 | E13f | **WSU editing in the designer**, and a setting to force the dialect. | E13a | Open | - |
 
