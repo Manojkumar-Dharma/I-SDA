@@ -113,8 +113,9 @@
   }
 
   /** Builds the model. `source` is the SFGR text or an SfgrParser.parse result. Never throws. */
-  function buildModel(source) {
-    var parsed = source && typeof source === 'object' && Array.isArray(source.entries) ? source : SfgrParser.parse(source);
+  // `options.definitions` (E13e): the texts of a WSU program's file definition members, for the lengths of its fields
+  function buildModel(source, options) {
+    var parsed = source && typeof source === 'object' && Array.isArray(source.entries) ? source : SfgrParser.parse(source, options);
     var errors = [];
     var comments = [];
 
@@ -200,10 +201,13 @@
       function make(parts) {
         var usage = parts.usage;
         var length = n.length;
+        var size = entry.size && parts.nameType !== 'CONSTANT' ? entry.size : null;
+        if (size) length = size.length;
         if (isWsu && !entry.array) {
-          // the length of a WSU field is not on this specification; an initial value is at least that long
+          // with no length anywhere, a constant is as long as its text and a field at least as long as its initial value
           var known = parts.nameType === 'CONSTANT' ? text : parts.dftval != null ? parts.dftval : '';
-          if (known !== '') length = known.length;
+          if (parts.nameType === 'CONSTANT') { if (known !== '') length = known.length; }
+          else if (length === null && known !== '') length = known.length;
         }
         var field = {
           nameType: parts.nameType,
@@ -231,6 +235,16 @@
             message: isMessage && entry.message ? { id: entry.message.id, member: entry.message.member } : null
           }
         };
+        if (size) {
+          field.sfgr.size = { length: size.length, decimals: size.decimals, from: size.from };
+          field.lengthRaw = String(size.length);
+          if (size.decimals !== null) {
+            field.dataType = 'S';
+            field.decimalPositions = size.decimals;
+            field.decimalPositionsRaw = String(size.decimals);
+            if (/^[JYZ]$/.test(v.editCode) && usage === 'O') field.keywords.push(keyword('EDTCDE', v.editCode, [], entry.line));
+          }
+        }
         if (prompted) field.sfgr.linked = true; // the field does not start where the specification does
         var lower = lowerKeyword(entry, formatValues, usage, ddsType);
         if (lower) field.keywords.push(lower);

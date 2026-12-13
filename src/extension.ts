@@ -218,6 +218,11 @@ const SfgrHover: {
     }
   ): vscode.HoverProvider;
 } = require('./sfgrHover.js');
+// E13e: the file definition members of a WSU program.
+const SfgrWsuFiles: {
+  members(text: string): string[];
+  matching(wanted: string[], names: string[], own: string): string[];
+} = require('./sfgrWsuFiles.js');
 // E11b: tells System/36 SFGR source (DSPF36) from DDS, so the DDS tooling below leaves SFGR alone.
 const SourceKind: {
   isSfgrSource(pathOrUri: string, text?: string | (() => string)): boolean;
@@ -2236,13 +2241,38 @@ class DspfDesignerEditorProvider implements vscode.CustomTextEditorProvider {
     // button's indicator would keep showing dirty after a successful save,
     // whether via this panel's own Save button or VS Code's native Ctrl+S.
     const saveSub = vscode.workspace.onDidSaveTextDocument((saved) => {
-      if (saved.uri.toString() !== document.uri.toString()) return;
+      if (saved.uri.toString() !== document.uri.toString()) {
+        void sendWsuDefinitions(); // a saved file definition member may change a length
+        return;
+      }
       postDirtyState(webviewPanel.webview, saved);
     });
     // Initial state - the document could already be dirty when the designer
     // opens (e.g. edited just before opening it here), so the button needs to
     // reflect that from the very first render, not just after the next edit.
     postDirtyState(webviewPanel.webview, document);
+
+    // E13e: a WSU program's field lengths may be in its file definition members, files beside it named after them
+    const sendWsuDefinitions = async () => {
+      if (!isSfgrDocument(document)) return;
+      const wanted = SfgrWsuFiles.members(document.getText());
+      const files: { name: string; text: string }[] = [];
+      if (wanted.length) {
+        try {
+          const folder = vscode.Uri.joinPath(document.uri, '..');
+          const entries = await vscode.workspace.fs.readDirectory(folder);
+          const own = document.uri.path.split('/').pop() || '';
+          for (const name of SfgrWsuFiles.matching(wanted, entries.filter((e) => e[1] !== vscode.FileType.Directory).map((e) => e[0]), own)) {
+            const uri = vscode.Uri.joinPath(folder, name);
+            const open = vscode.workspace.textDocuments.find((d) => d.uri.toString() === uri.toString());
+            files.push({ name, text: open ? open.getText() : Buffer.from(await vscode.workspace.fs.readFile(uri)).toString('utf8') });
+          }
+        } catch {
+          // a folder that cannot be listed leaves the lengths unknown; the panel says so
+        }
+      }
+      webviewPanel.webview.postMessage({ type: 'wsuDefinitions', files });
+    };
 
     // Task L18: pushes a fresh "IBM i: Connected/Not connected/Not installed"
     // status to the webview's badge. Called on 'ready' (so the badge is
@@ -2401,6 +2431,7 @@ class DspfDesignerEditorProvider implements vscode.CustomTextEditorProvider {
         await sendCodeForIStatus();
         sendModTrackingConfig();
         sendMessageFiles();
+        await sendWsuDefinitions();
         sendExportSettings(webviewPanel.webview);
         // E2e: a designer opened (or reloaded) after a failed compile still shows the messages that are in the Problems panel.
         const existing = compileHub ? compileHub.getTracked(document.uri) : [];

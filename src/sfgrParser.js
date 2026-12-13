@@ -342,7 +342,59 @@
    * Reads SFGR source. Never throws: text that is not a string reads as empty, and a line that cannot be read is
    * an 'unreadable' entry with a problem, not an error.
    */
-  function parse(text) {
+  // E13e: the sizes of WSU fields that a D specification does not give. A result field of a C specification (name
+  // 43 - 48, length 49 - 51, decimals 52) or a field of an I specification of the program's file definition (from
+  // 44 - 47, to 48 - 51, decimals 52, name 53 - 58). `numeric` when the decimal positions are given.
+  var RESERVED_SIZES = { UDATE: 6, UYEAR: 2, UDAY: 2, UMONTH: 2 };
+
+  function fieldSizes(texts) {
+    var calc = {};
+    var input = {};
+    var digits = /^ *\d+$/;
+    texts.forEach(function (text) {
+      splitLines(String(text == null ? '' : text)).forEach(function (line) {
+        var read = readerOf(line.text);
+        if (read(7, 7) === '*') return;
+        var type = read(6, 6);
+        var name, decimals;
+        if (type === 'C') {
+          name = read(43, 48).trim();
+          decimals = read(52, 52).trim();
+          if (name && !calc[name] && digits.test(read(49, 51)) && /^\d?$/.test(decimals)) {
+            calc[name] = { length: Number(read(49, 51)), decimals: decimals === '' ? null : Number(decimals), from: 'C' };
+          }
+        } else if (type === 'I') {
+          name = read(53, 58).trim();
+          decimals = read(52, 52).trim();
+          if (!name || input[name] || read(7, 42).trim() !== '' || !digits.test(read(44, 47)) || !digits.test(read(48, 51)) || !/^\d?$/.test(decimals)) return;
+          var bytes = Number(read(48, 51)) - Number(read(44, 47)) + 1;
+          var format = read(43, 43);
+          if (bytes < 1) return;
+          input[name] = { length: format === 'P' ? bytes * 2 - 1 : format === 'B' ? (bytes === 2 ? 4 : 9) : bytes,
+            decimals: decimals === '' ? null : Number(decimals), from: 'I' };
+        }
+      });
+    });
+    var out = {};
+    Object.keys(RESERVED_SIZES).forEach(function (k) { out[k] = { length: RESERVED_SIZES[k], decimals: 0, from: 'reserved' }; });
+    Object.keys(input).forEach(function (k) { out[k] = input[k]; });
+    Object.keys(calc).forEach(function (k) { out[k] = calc[k]; }); // a C specification may redefine a packed field's length
+    return out;
+  }
+
+  /** The source members the T and M specifications name for the file definitions (columns 23 - 30), as written. */
+  function definitionMembers(lines) {
+    var out = [];
+    lines.forEach(function (line) {
+      var read = readerOf(line.text);
+      if ((read(6, 6) !== 'T' && read(6, 6) !== 'M') || read(7, 7) === '*') return;
+      var member = read(23, 30).trim();
+      if (/^[A-Z$#@][A-Z0-9$#@_]*$/.test(member) && out.indexOf(member) < 0) out.push(member);
+    });
+    return out;
+  }
+
+  function parse(text, options) {
     var source = typeof text === 'string' ? text : (text == null ? '' : String(text));
     var bom = source.charCodeAt(0) === 0xFEFF;
     if (bom) source = source.slice(1);
@@ -656,7 +708,17 @@
 
     var result = { bom: bom, eol: dominantEol(lines), lines: lines, entries: entries, formats: formats, problems: problems,
       dialect: dialect, arrays: arrays };
-    if (wsu) { checkArrays(result); checkDisplays(result); checkFields(result); }
+    if (wsu) {
+      checkArrays(result); checkDisplays(result); checkFields(result);
+      result.definitionMembers = definitionMembers(lines);
+      var sizes = fieldSizes([text].concat((options && options.definitions) || []));
+      formats.forEach(function (format) {
+        format.fields.forEach(function (entry) {
+          var name = entry.values.name;
+          if (!entry.array && name && entry.values.length === '' && Object.prototype.hasOwnProperty.call(sizes, name)) entry.size = sizes[name];
+        });
+      });
+    }
     return result;
   }
 

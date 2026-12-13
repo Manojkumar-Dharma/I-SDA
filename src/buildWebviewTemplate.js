@@ -1333,8 +1333,10 @@ const htmlTemplate = `<!DOCTYPE html>
   // source goes through parseSource. The DDS edit paths (dspfWriter.js changes DDS columns) never run on SFGR text:
   // see sfgrReadOnlyBlocks.
   const sourceKind = document.body.dataset.sourceKind === 'sfgr' ? 'sfgr' : 'dds';
+  // E13e: the file definition members of a WSU program, as the host found them next to the file
+  let wsuDefinitions = [];
   function parseSource(text) {
-    return sourceKind === 'sfgr' ? SfgrModel.buildModel(text) : DspfParser.parseDspf(text);
+    return sourceKind === 'sfgr' ? SfgrModel.buildModel(text, { definitions: wsuDefinitions }) : DspfParser.parseDspf(text);
   }
   let model = parseSource(sourceText);
   // Resolved definitions of referenced database fields (Resolve Referenced
@@ -5346,7 +5348,14 @@ const htmlTemplate = `<!DOCTYPE html>
       // E13a: a WSU array has no length on its D specification; it is read from the E specification
       html += '<div class="sfgr-note">WSU array: ' + esc(v.elements || '?') + (v.fill === 'C' ? ' per column' : ' per row') + ' (columns 13 - 18). ' +
         'The element length comes from the E specification; edit the array columns in Raw source below.</div>';
-    } else if (!isWsu) {
+    } else if (isWsu && !v.length) {
+      // E13e: where the length of a WSU field comes from
+      const size = sf.size;
+      html += '<div class="sfgr-note" id="sfgrWsuLength">' + (!v.name ? 'A WSU constant is as long as its text.'
+        : size ? 'Length ' + size.length + (size.decimals === null ? '' : ', ' + size.decimals + ' decimals') + ', from ' +
+          (size.from === 'C' ? 'a C specification.' : size.from === 'I' ? 'an I specification.' : 'the reserved field.')
+        : 'Length not known: no C specification here and no I specification in a file definition member next to this file gives it.') + '</div>';
+    } else {
       html += sfgrTextRow('length', 'Length', '15 - 18', v.length || '', 4, 'Blank, or 1 - ' + (rf.columns132 ? '3563' : '1919') + '.');
     }
     html += sfgrTextRow('line', 'Line', '19 - 20', v.line || '', 2, '1 - ' + maxLine + ', relative to the start line (screen row ' + (startLine + (entry.numbers.line || 1) - 1) + ').');
@@ -9985,6 +9994,10 @@ const htmlTemplate = `<!DOCTYPE html>
       sourceText = msg.text;
       model = parseSource(sourceText);
       clearSelection();
+      render();
+    } else if (msg.type === 'wsuDefinitions') {
+      wsuDefinitions = (msg.files || []).map((f) => f.text);
+      model = parseSource(sourceText);
       render();
     } else if (msg.type === 'referencesResolved') {
       // See resolvedReferences' own comment.

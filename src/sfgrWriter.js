@@ -271,7 +271,8 @@
       return fail('useSetConstant', 'The constant and its continuation column are set with setConstant.');
     }
     if (entry.array && key === 'length') return fail('wsuArrayLength', 'The length of a WSU array element comes from its E specification.');
-    if (entry.kind === 'D' && entry.dialect === 'wsu' && key === 'length') return fail('wsuLength', 'A WSU D specification has no length column; columns 13 - 18 describe arrays.');
+    // (a length already written there is still read, and can be changed or cleared)
+    if (entry.kind === 'D' && entry.dialect === 'wsu' && key === 'length' && entry.values.length === '') return fail('wsuLength', 'A WSU D specification has no length column; columns 13 - 18 describe arrays.');
     var column = columnOf(entry.kind === 'D' ? Parser.dColumnsOf(entry) : entry.kind === 'S' ? Parser.sColumnsOf(entry) : TABLES[entry.kind], key);
     if (!column) return fail('unknownColumn', 'No column entry "' + key + '" on a ' + entry.kind + ' specification.');
     var made = columnText(entry.kind, column, value);
