@@ -656,7 +656,7 @@
 
     var result = { bom: bom, eol: dominantEol(lines), lines: lines, entries: entries, formats: formats, problems: problems,
       dialect: dialect, arrays: arrays };
-    if (wsu) { checkArrays(result); checkDisplays(result); }
+    if (wsu) { checkArrays(result); checkDisplays(result); checkFields(result); }
     return result;
   }
 
@@ -732,6 +732,58 @@
       });
       var odd = (s.keyMask ? s.keyMask.functionKeys : []).filter(function (k) { return k.char !== '2' && k.char !== '3'; });
       if (odd.length) say('keyMask', 'warning', 'The only function keys of a WSU key mask are 2 (Roll Up) and 3 (Roll Down), not ' + odd.map(function (k) { return k.char; }).join(', ') + '.');
+    });
+  }
+
+  // E13d: the rules of the WSU D specification (SC21-7905-2 chapter 16)
+  var WSU_D_RULES = (function () {
+    var yn = { pattern: /^[YN]$/, use: 'Y or N' };
+    var ynInd = { pattern: /^(Y|N|0[1-9]|[1-8]\d)$/, use: 'Y, N or an indicator 01 - 89' };
+    return [
+      ['output', 'Output data', ynInd], ['editCode', 'Edit code', { pattern: /^[JYZ]$/, use: 'J, Y, Z or blank' }],
+      ['inputAllowed', 'Input allowed', yn], ['dataType', 'Data type', { pattern: /^[ABDEFKNOSX]$/, use: 'A, B, D, E, F, K, N, O, S, X or blank' }],
+      ['mandatoryFill', 'Mandatory fill', yn], ['mandatoryEntry', 'Mandatory entry', yn],
+      ['selfCheck', 'Self-check', { pattern: /^[TE]$/, use: 'T, E or blank' }], ['adjustFill', 'Adjust / fill', { pattern: /^[ZB]$/, use: 'Z, B or blank' }],
+      ['positionCursor', 'Position cursor', ynInd], ['controlledExit', 'Controlled field exit', yn], ['autoAdvance', 'Automatic record advance', yn],
+      ['protect', 'Protect', ynInd], ['highIntensity', 'High intensity', ynInd], ['blink', 'Blink', ynInd], ['nondisplay', 'Nondisplay', ynInd],
+      ['reverseImage', 'Reverse image', ynInd], ['underline', 'Underline', ynInd], ['columnSeparators', 'Column separators', yn],
+      ['lowercase', 'Lowercase', yn], ['constantType', 'Constant type', { pattern: /^[CDPFM]$/, use: 'C, D, P, F, M or blank' }]
+    ];
+  })();
+  // columns 27 - 38: entries that only an input field has
+  var WSU_INPUT_ONLY = ['dataType', 'mandatoryFill', 'mandatoryEntry', 'selfCheck', 'adjustFill', 'positionCursor', 'controlledExit', 'autoAdvance'];
+
+  function checkFields(parsed) {
+    parsed.formats.forEach(function (format) {
+      format.fields.forEach(function (entry) {
+        var v = entry.values;
+        function say(key, severity, message) {
+          var column = D_COLUMNS.filter(function (c) { return c.key === key; })[0].from;
+          parsed.problems.push({ line: entry.line, column: column, code: 'wsuField', severity: severity, message: message });
+        }
+        WSU_D_RULES.forEach(function (rule) {
+          var value = v[rule[0]];
+          if (value !== '' && value !== undefined && !rule[2].pattern.test(value)) say(rule[0], 'warning', rule[1] + ' is "' + value + '"; use ' + rule[2].use + '.');
+        });
+        if (v.dupKey !== '') say('dupKey', 'warning', 'Column 34 is not used by WSU and is read as blank.');
+        if (v.editCode !== '') {
+          if (v.name === '') say('editCode', 'error', 'An edit code (column 25) needs a field name in columns 7 - 12.');
+          else if (v.inputAllowed === 'Y') say('editCode', 'error', 'An edited field cannot be an input field: edit codes (column 25) are for numeric output fields.');
+        }
+        if (v.inputAllowed !== 'Y') {
+          var set = WSU_INPUT_ONLY.filter(function (k) { return v[k] !== '' && v[k] !== 'N'; });
+          if (set.length) say(set[0], 'warning', 'Columns 27 - 38 are for input fields: blank them, or set Input Allowed (column 26) to Y.');
+        }
+        var on = function (k) { return v[k] !== '' && v[k] !== 'N'; };
+        if (v.mandatoryFill === 'Y' && on('adjustFill')) say('adjustFill', 'warning', 'Mandatory fill and adjust/fill: only mandatory fill is used.');
+        if (v.mandatoryEntry === 'Y' && v.protect === 'Y') say('protect', 'warning', 'Mandatory entry and protect: the field is only protected.');
+        if (v.nondisplay === 'Y' && ['highIntensity', 'blink', 'reverseImage', 'underline'].some(on)) {
+          say('nondisplay', 'warning', 'Nondisplay with high intensity, blink, reverse image or underline: the field is only not displayed.');
+        } else if (v.reverseImage === 'Y' && v.underline === 'Y' && v.highIntensity === 'Y') {
+          say('reverseImage', 'error', 'Reverse image, underline and high intensity together are a terminal error.');
+        }
+        if (entry.numbers.line === 1 && entry.numbers.column === 1) say('column', 'error', 'Position 1 of line 1 cannot be used.');
+      });
     });
   }
 

@@ -175,13 +175,9 @@
     function checkEntries(entry, type, record) {
       var values = entry.values || {};
       var table = tables[type];
-      var wsuD = type === 'D' && entry.dialect === 'wsu';
-      if (type === 'S' && entry.dialect === 'wsu') return; // E13c: the parser reports the WSU S specification
+      if (entry.dialect === 'wsu') return; // E13c, E13d: the parser reports the WSU specifications
       Object.keys(ENTRY[type]).forEach(function (key) {
         var rule1 = ENTRY[type][key];
-        // E13b: WSU has five constant types, and any character in column 80 continues (the parser checks it)
-        if (wsuD && key === 'continuation') return;
-        if (wsuD && key === 'constantType') rule1 = { label: rule1.label, letters: 'CDPFM' };
         var column = columnOfKey(table, key);
         var v = values[key];
         if (!column || v === undefined || v === '') return;
@@ -197,7 +193,8 @@
         if (kind === 'S') valueProblem(entry, 'name', column, label + ' (' + describe(column) + ') is blank; a display format needs a name.', record);
         return;
       }
-      if (!NAME_FIRST.test(v) || /[\s,']/.test(v)) {
+      var first = entry.dialect === 'wsu' && kind === 'D' && v.charAt(0) === '&' ? v.slice(1) : v; // a WSU name may start with &
+      if (!NAME_FIRST.test(first) || /[\s,']/.test(v)) {
         valueProblem(entry, 'name', column, label + ' (' + describe(column) + ') is "' + v + '"; it starts with A - Z, # , $ or @ and has no blank, comma or single quote.', record);
       }
     }

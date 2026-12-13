@@ -5354,13 +5354,15 @@ const htmlTemplate = `<!DOCTYPE html>
     html += sfgrIndicatorRow('output', 'Output data', '23 - 24', v.output);
     html += sfgrCheckRow('inputAllowed', 'Input allowed', '26', (v.inputAllowed || '').trim() === 'Y');
     html += '<div class="hint-small">Usage: ' + (usageWords.length ? usageWords.join(' and ') : 'neither (no output, no input)') + '</div>';
-    html += sfgrSelectRow('dataType', 'Data type', '27', SFGR_DATA_TYPES, (v.dataType || '').trim());
+    // E13d: WSU has an edit code, fewer data types and no Dup key
+    if (isWsu) html += sfgrSelectRow('editCode', 'Edit code', '25', [['', 'None (blank)'], ['J', 'Commas, point, minus (J)'], ['Y', 'Date slashes (Y)'], ['Z', 'Zero suppress (Z)']], (v.editCode || '').trim());
+    html += sfgrSelectRow('dataType', 'Data type', '27', isWsu ? SFGR_DATA_TYPES.filter((o) => ['M', 'R', 'Z'].indexOf(o[0]) < 0) : SFGR_DATA_TYPES, (v.dataType || '').trim());
     html += '<h3>Input checks</h3>';
     html += sfgrCheckRow('mandatoryFill', 'Mandatory fill', '28', (v.mandatoryFill || '').trim() === 'Y');
     html += sfgrCheckRow('mandatoryEntry', 'Mandatory entry', '29', (v.mandatoryEntry || '').trim() === 'Y');
     html += sfgrSelectRow('selfCheck', 'Self-check', '30', [['', 'None (blank)'], ['T', 'Modulus 10 (T)'], ['E', 'Modulus 11 (E)']], (v.selfCheck || '').trim());
     html += sfgrSelectRow('adjustFill', 'Adjust / fill', '31', [['', 'None (blank)'], ['Z', 'Right-justify, zero fill (Z)'], ['B', 'Right-justify, blank fill (B)']], (v.adjustFill || '').trim());
-    html += sfgrCheckRow('dupKey', 'Enable Dup key', '34', (v.dupKey || '').trim() === 'Y');
+    if (!isWsu) html += sfgrCheckRow('dupKey', 'Enable Dup key', '34', (v.dupKey || '').trim() === 'Y');
     html += sfgrCheckRow('controlledExit', 'Controlled field exit', '35', (v.controlledExit || '').trim() === 'Y');
     html += sfgrCheckRow('autoAdvance', 'Automatic record advance', '36', (v.autoAdvance || '').trim() === 'Y');
     html += '<h3>Attributes</h3>';
