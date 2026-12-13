@@ -80,6 +80,18 @@
     ['continuation', 80, 80]
   ]);
 
+  // E13a: WSU (SC21-7905-2, chapters 14 and 16). The field name is columns 7 - 12; an array is described in columns
+  // 13 - 18 of the D specification and has no length there, which comes from the E specification of the same name.
+  var WSU_D_COLUMNS = D_COLUMNS.map(function (c) { return c.key === 'name' ? { key: 'name', from: 7, to: 12, raw: false } : c; });
+
+  var WSU_ARRAY_D_COLUMNS = table([['name', 7, 12], ['elements', 13, 14], ['fill', 15, 15], ['skip', 16, 16], ['space', 17, 18]])
+    .concat(D_COLUMNS.filter(function (c) { return c.key !== 'name' && c.key !== 'length'; }));
+
+  var E_COLUMNS = table([['name', 27, 32], ['entries', 36, 39], ['length', 40, 42], ['decimals', 44, 44], ['sequence', 45, 45]]);
+
+  // the WSU program specifications other than E, S, D: kept as found, not read (J, T, M, C)
+  var WSU_PROGRAM_TYPES = { J: true, T: true, M: true, C: true };
+
   var SO = '\u000e';             // DBCS shift-out
   var SI = '\u000f';             // DBCS shift-in
   var CONSTANT_FIRST = 57;       // constant data on the line that starts the constant
@@ -202,6 +214,88 @@
     return read(CONTINUATION_COLUMN, CONTINUATION_COLUMN) === 'X';
   }
 
+  // ---- WSU ----------------------------------------------------------------------------------------------------------
+
+  function isArrayLine(read) {
+    return /^[A-Z&$#@]/.test(read(7, 12)) && /^\d\d[A-Z]\d\d\d$/.test(read(13, 18));
+  }
+
+  function isESpec(read) {
+    return read(7, 26).trim() === '' && /^[A-Z$#@]/.test(read(27, 32)) && /^[ \d]{9}$/.test(read(36, 44).replace(/^(.{7}) /, '$10'));
+  }
+
+  /** 'wsu' when the source holds something only WSU source has: an array D specification, an E specification or a J
+   *  specification, together with an S specification. Otherwise 'sfgr', which reads as it always has. */
+  function detectDialect(lines) {
+    var display = false;
+    var wsu = false;
+    for (var i = 0; i < lines.length; i++) {
+      var read = readerOf(lines[i].text);
+      var type = read(6, 6);
+      if (read(7, 7) === '*') continue;
+      if (type === 'S') display = true;
+      else if (type === 'D' && isArrayLine(read)) wsu = true;
+      else if (type === 'E' && isESpec(read)) wsu = true;
+      else if (type === 'J' && /^[A-Z$#@]/.test(read(7, 14))) wsu = true;
+    }
+    return display && wsu ? 'wsu' : 'sfgr';
+  }
+
+  /** The columns of a D specification entry, by the dialect that read it. */
+  function dColumnsOf(entry) {
+    if (!entry || entry.dialect !== 'wsu') return D_COLUMNS;
+    return entry.array ? WSU_ARRAY_D_COLUMNS : WSU_D_COLUMNS;
+  }
+
+  /** The columns an edit at column 25 gives a numeric WSU array element on the screen (J, Y, Z). */
+  function editedWidth(length, decimals, code) {
+    if (code === 'J') {
+      var whole = length - decimals;
+      return length + (decimals > 0 ? 1 : 0) + (whole > 3 ? Math.floor((whole - 1) / 3) : 0) + 1;
+    }
+    if (code === 'Y') return length + Math.floor((length - 1) / 2);
+    return length;
+  }
+
+  /**
+   * Where the elements of a WSU array D specification go. `format` is the parsed format the entry belongs to (may be
+   * null). Lines are relative to the format's start line, as the D specification's own line is.
+   * Returns { known, length, numeric, decimals, total, width, elements: [{ index, line, column }] }. `known` is false
+   * when the size or the fill cannot be read; then `elements` holds only the starting position, length 1.
+   */
+  function arrayLayout(parsed, entry, format) {
+    var a = entry.array;
+    var n = entry.numbers;
+    var spec = parsed.arrays[a.name] || null;
+    var start = { index: 1, line: n.line, column: n.column };
+    var unknown = { known: false, length: 1, numeric: false, decimals: 0, total: 1, width: 1, elements: [start] };
+    if (!spec || !(a.perLine > 0) || (a.fill !== 'R' && a.fill !== 'C')) return unknown;
+    var numeric = spec.decimals !== null;
+    var length = spec.length || (numeric ? 15 : 5);
+    var total = spec.entries || 5;
+    var values = entry.values;
+    var editOnly = numeric && values.inputAllowed !== 'Y';
+    var width = editOnly ? editedWidth(length, spec.decimals, values.editCode) : length;
+    // at least one position between elements, for the attribute byte
+    var pitch = width + Math.max(a.space, 1);
+    var s = format && format.s;
+    var wide = !!(s && s.values.columns132 === 'Y');
+    var maxColumn = wide ? 132 : 80;
+    var maxLine = (wide ? 27 : 24) - ((s && s.numbers.startLine) || 1) + 1;
+    var elements = [];
+    for (var i = 0; i < total && n.line !== null && n.column !== null; i++) {
+      var major = Math.floor(i / a.perLine);
+      var minor = i % a.perLine;
+      var row = a.fill === 'R' ? major : minor;
+      var col = a.fill === 'R' ? minor : major;
+      var line = n.line + row * (a.skip + 1);
+      var column = n.column + col * pitch;
+      if (line <= maxLine && column <= maxColumn) elements.push({ index: i + 1, line: line, column: column });
+    }
+    if (elements.length === 0) elements.push(start);
+    return { known: true, length: length, numeric: numeric, decimals: numeric ? spec.decimals : 0, total: total, width: width, elements: elements };
+  }
+
   // ---- the parse ----------------------------------------------------------------------------------------------------
 
   /**
@@ -218,6 +312,10 @@
     var formats = [];
     var problems = [];
     var current = -1;
+    var dialect = detectDialect(lines);
+    var wsu = dialect === 'wsu';
+    var arrays = {};
+    var firstDisplayLine = 0;
 
     function problem(line, column, code, severity, message) {
       problems.push({ line: line, column: column, code: code, severity: severity, message: message });
@@ -368,6 +466,34 @@
       return { last: last, detail: detail };
     }
 
+    // a WSU program specification ends the run of comment and blank lines that travel with the format above it
+    function closeFormat(number) {
+      if (current >= 0 && !formats[current].closedAt) formats[current].closedAt = number;
+    }
+
+    function readE(number, read) {
+      var values = valuesOf(read, E_COLUMNS);
+      closeFormat(number);
+      newEntry('E', number, number, { values: values, format: -1 });
+      [[7, 26], [33, 35], [43, 43]].forEach(function (range) {
+        if (read(range[0], range[1]).trim() !== '') {
+          problem(number, range[0], 'wsuArrayColumns', 'error', 'WSU does not use columns 7 - 26, 33 - 35 or 43 of an E specification.');
+        }
+      });
+      if (firstDisplayLine) {
+        problem(number, 6, 'wsuOrder', 'warning', 'E specifications come before the S and D specifications in WSU source.');
+      }
+      function count(key, from, label) {
+        if (values[key] === '') return null;
+        var v = numberOf(values[key]);
+        if (v === null) numberProblem(number, label, from, values[key]);
+        return v;
+      }
+      if (values.name === '') return;
+      arrays[values.name] = { line: number, entries: count('entries', 36, 'The number of entries'),
+        length: count('length', 40, 'The length of an entry'), decimals: count('decimals', 44, 'The decimal positions') };
+    }
+
     var i = 1;
     while (i <= lines.length) {
       var number = i;
@@ -376,6 +502,10 @@
         checkLine(number, raw);
         var read = readerOf(raw);
         var kind = classify(raw, read);
+        if (wsu && kind === 'unknownType') {
+          var type6 = read(6, 6);
+          if (type6 === 'E' || WSU_PROGRAM_TYPES[type6]) kind = read(7, 7) === '*' ? 'comment' : type6 === 'E' ? 'E' : 'wsu';
+        }
 
         if (kind === 'blank') {
           newEntry('blank', number, number, {});
@@ -399,7 +529,15 @@
         } else if (kind === 'comment') {
           newEntry('comment', number, number, { text: read(8, LINE_WIDTH).replace(/\s+$/, '') });
           i++;
+        } else if (kind === 'E') {
+          readE(number, read);
+          i++;
+        } else if (kind === 'wsu') {
+          closeFormat(number);
+          newEntry('wsu', number, number, { format: -1 });
+          i++;
         } else if (kind === 'S') {
+          if (!firstDisplayLine) firstDisplayLine = number;
           var sValues = valuesOf(read, S_COLUMNS);
           current = formats.length;
           var sEntry = newEntry('S', number, number, readS(number, read, sValues));
@@ -412,8 +550,15 @@
           else formats[current].help.push(hEntry);
           i++;
         } else if (kind === 'D') {
-          var dValues = valuesOf(read, D_COLUMNS);
+          var columns = !wsu ? D_COLUMNS : isArrayLine(read) ? WSU_ARRAY_D_COLUMNS : WSU_D_COLUMNS;
+          var dValues = valuesOf(read, columns);
+          if (columns === WSU_ARRAY_D_COLUMNS) dValues.length = '';
           var done = readD(number, read, dValues);
+          if (wsu) done.detail.dialect = 'wsu';
+          if (columns === WSU_ARRAY_D_COLUMNS) {
+            done.detail.array = { name: dValues.name, perLine: parseInt(dValues.elements, 10), fill: dValues.fill,
+              skip: parseInt(dValues.skip, 10), space: parseInt(dValues.space, 10) };
+          }
           var dEntry = newEntry('D', number, done.last, done.detail);
           if (current < 0) problem(number, 6, 'orphanSpec', 'error', 'A D specification before the first S specification.');
           else formats[current].fields.push(dEntry);
@@ -434,6 +579,8 @@
 
     // the entries after an S specification belong to its format, up to the next S specification
     entries.forEach(function (entry) {
+      var closedAt = entry.format >= 0 ? formats[entry.format].closedAt : 0;
+      if (closedAt && entry.line > closedAt && entry.kind !== 'D' && entry.kind !== 'H') entry.format = -1;
       if (entry.format >= 0) {
         var f = formats[entry.format];
         if (entry.kind !== 'S') f.entries.push(entry);
@@ -441,7 +588,31 @@
       }
     });
 
-    return { bom: bom, eol: dominantEol(lines), lines: lines, entries: entries, formats: formats, problems: problems };
+    var result = { bom: bom, eol: dominantEol(lines), lines: lines, entries: entries, formats: formats, problems: problems,
+      dialect: dialect, arrays: arrays };
+    if (wsu) checkArrays(result);
+    return result;
+  }
+
+  // one message per array D specification that cannot be drawn in full
+  function checkArrays(parsed) {
+    parsed.entries.forEach(function (entry) {
+      if (entry.kind !== 'D' || !entry.array) return;
+      var a = entry.array;
+      function say(column, code, severity, message) {
+        parsed.problems.push({ line: entry.line, column: column, code: code, severity: severity, message: message });
+      }
+      if (a.fill !== 'R' && a.fill !== 'C') say(15, 'wsuFill', 'error', 'The fill direction of an array (column 15) is R or C.');
+      if (!(a.perLine > 0)) say(13, 'wsuElements', 'error', 'The elements per line or column of an array (columns 13 - 14) is 01 - 99.');
+      if (!parsed.arrays[a.name]) {
+        say(7, 'wsuNoArray', 'warning', 'Array ' + a.name + ' has no E specification in this source, so its length is not known; it is drawn as one position.');
+        return;
+      }
+      var layout = arrayLayout(parsed, entry, entry.format >= 0 ? parsed.formats[entry.format] : null);
+      if (layout.known && entry.numbers.line !== null && entry.numbers.column !== null && layout.elements.length < layout.total) {
+        say(19, 'wsuOffScreen', 'warning', (layout.total - layout.elements.length) + ' of ' + layout.total + ' elements of array ' + a.name + ' fall off the screen and are not drawn.');
+      }
+    });
   }
 
   /** The source text again, exactly as it was read (line ends and byte order mark included). */
@@ -459,6 +630,10 @@
     S_COLUMNS: S_COLUMNS,
     H_COLUMNS: H_COLUMNS,
     D_COLUMNS: D_COLUMNS,
+    E_COLUMNS: E_COLUMNS,
+    dColumnsOf: dColumnsOf,
+    detectDialect: function (text) { return detectDialect(splitLines(String(text == null ? '' : text))); },
+    arrayLayout: arrayLayout,
     LINE_WIDTH: LINE_WIDTH
   };
 });

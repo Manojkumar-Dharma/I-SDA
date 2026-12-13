@@ -12,6 +12,7 @@
  *   indicatorEntry(text, allow)    one on/off/indicator column entry: { kind: 'off' | 'on' | 'indicator' | 'invalid' }
  *
  * One format = one record (named as the S specification names it). One D specification = one field, or two (below).
+ * A WSU array D specification (E13a) is one field per element, named NAME(n) and numbered in `sfgr.element`.
  *
  * Position. A field keeps the line and column the source has; the line is RELATIVE to the format's start line, which
  * the record carries (`sfgr.startLine`) and the engine adds (the row drawn is start line + line - 1). Column 1 is
@@ -240,6 +241,39 @@
       return [make({ nameType: 'FIELD', usage: 'H', part: 'whole' })]; // neither output nor input: nothing to draw
     }
 
+    // E13a: a WSU array D specification is one field (or constant and field) per element, placed by the parser's
+    // layout; each is named NAME(n). Without a usable size it is one position at the starting place.
+    function elementsOf(entry, format, made) {
+      var layout = SfgrParser.arrayLayout(parsed, entry, format);
+      var code = entry.values.editCode;
+      var out = [];
+      layout.elements.forEach(function (el) {
+        made.forEach(function (base) {
+          var f = Object.assign({}, base);
+          f.location = { line: el.line, column: el.column, relativeColumnOffset: null };
+          f.length = layout.length;
+          f.lengthRaw = String(layout.length);
+          f.keywords = base.keywords.map(copyKeyword);
+          f.conditions = base.conditions.slice();
+          f.entrySourceLines = base.entrySourceLines.slice();
+          f.sfgr = Object.assign({}, base.sfgr, { array: true, element: layout.known ? el.index : null });
+          if (f.nameType === 'CONSTANT') {
+            f.constantValue = padEnd(String(base.constantValue).replace(/\s+$/, ''), layout.length);
+          } else {
+            if (layout.known) f.name = base.name + '(' + el.index + ')';
+            if (layout.numeric) {
+              f.dataType = 'S';
+              f.decimalPositions = layout.decimals;
+              f.decimalPositionsRaw = String(layout.decimals);
+              if (/^[JYZ]$/.test(code) && f.usage === 'O') f.keywords.push(keyword('EDTCDE', code, [], entry.line));
+            }
+          }
+          out.push(f);
+        });
+      });
+      return out;
+    }
+
     var records = parsed.formats.map(function (format) {
       var s = format.s;
       var sv = s.values;
@@ -268,7 +302,9 @@
         }
       };
       format.fields.forEach(function (d) {
-        fieldsOf(d, sv).forEach(function (f) { record.fields.push(f); });
+        var made = fieldsOf(d, sv);
+        if (d.array) made = elementsOf(d, format, made);
+        made.forEach(function (f) { record.fields.push(f); });
       });
       return record;
     });
@@ -298,7 +334,7 @@
       comments: comments,
       errors: errors,
       sourceKind: 'sfgr',
-      sfgr: { sizes: sizes }
+      sfgr: { sizes: sizes, dialect: parsed.dialect }
     };
   }
 

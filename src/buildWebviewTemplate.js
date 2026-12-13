@@ -5301,8 +5301,15 @@ const htmlTemplate = `<!DOCTYPE html>
       ['delete', 'Delete', false, 'Delete this entry (Delete key)']
     ]);
     html += '<h3>' + (isConstant ? 'Constant' : 'Field') + '</h3>';
-    html += sfgrTextRow('name', 'Name', '7 - 14', v.name || '', 8, 'Up to 8 characters; a reference for the program only.');
-    html += sfgrTextRow('length', 'Length', '15 - 18', v.length || '', 4, 'Blank, or 1 - ' + (rf.columns132 ? '3563' : '1919') + '.');
+    const isWsu = entry.dialect === 'wsu';
+    html += sfgrTextRow('name', 'Name', isWsu ? '7 - 12' : '7 - 14', v.name || '', isWsu ? 6 : 8, isWsu ? 'WSU: up to 6 characters.' : 'Up to 8 characters; a reference for the program only.');
+    if (entry.array) {
+      // E13a: a WSU array has no length on its D specification; it is read from the E specification
+      html += '<div class="sfgr-note">WSU array: ' + esc(v.elements || '?') + (v.fill === 'C' ? ' per column' : ' per row') + ' (columns 13 - 18). ' +
+        'The element length comes from the E specification; edit the array columns in Raw source below.</div>';
+    } else {
+      html += sfgrTextRow('length', 'Length', '15 - 18', v.length || '', 4, 'Blank, or 1 - ' + (rf.columns132 ? '3563' : '1919') + '.');
+    }
     html += sfgrTextRow('line', 'Line', '19 - 20', v.line || '', 2, '1 - ' + maxLine + ', relative to the start line (screen row ' + (startLine + (entry.numbers.line || 1) - 1) + ').');
     html += sfgrTextRow('column', 'Column', '21 - 22', v.column || '', 2, '1 - ' + maxColumn + (rf.columns132 ? ' (100 and over as A0 - D2)' : '') + '. Leave a blank before each field for its attribute byte.');
     html += sfgrIndicatorRow('output', 'Output data', '23 - 24', v.output);
@@ -5603,10 +5610,22 @@ const htmlTemplate = `<!DOCTYPE html>
       });
     } else return;
     const moves = [];
+    const movedArrays = {};
     info.forEach((i, k) => {
-      const newLine = Math.min(Math.max(1, target[k].row), Math.max(1, maxLine));
-      const newColumn = Math.min(Math.max(2, target[k].col), Math.max(2, maxCol - i.w + 1));
-      if (newLine !== i.row || newColumn !== i.col) moves.push({ line: i.line, newLine: newLine, newColumn: newColumn, oldLine: i.row, oldColumn: i.col });
+      let newLine = Math.min(Math.max(1, target[k].row), Math.max(1, maxLine));
+      let newColumn = Math.min(Math.max(2, target[k].col), Math.max(2, maxCol - i.w + 1));
+      let oldLine = i.row, oldColumn = i.col;
+      if (items[k].field.sfgr.array) {
+        // E13a: the D specification holds the start of the array, not this element; move the start by the same amount
+        const entry = sfgrDEntry(i.line);
+        if (!entry || movedArrays[i.line]) return;
+        movedArrays[i.line] = true;
+        oldLine = entry.numbers.line;
+        oldColumn = entry.numbers.column;
+        newLine = Math.max(1, oldLine + newLine - i.row);
+        newColumn = Math.max(2, oldColumn + newColumn - i.col);
+      }
+      if (newLine !== oldLine || newColumn !== oldColumn) moves.push({ line: i.line, newLine: newLine, newColumn: newColumn, oldLine: oldLine, oldColumn: oldColumn });
     });
     if (moves.length) sfgrApplyMoves(moves);
   }
@@ -5727,6 +5746,9 @@ const htmlTemplate = `<!DOCTYPE html>
     return used;
   }
 
+  // E13a: a WSU field name is up to 6 characters
+  function sfgrNameWidth() { return model.sfgr && model.sfgr.dialect === 'wsu' ? 6 : 8; }
+
   function sfgrFreeName(base, used, width) {
     for (let n = 1; n < 1000; n++) {
       const suffix = n < 10 ? '0' + n : String(n);
@@ -5753,7 +5775,7 @@ const htmlTemplate = `<!DOCTYPE html>
     const line = Math.max(1, Math.min(row - start + 1, maxRow - start + 1));
     const column = Math.max(2, Math.min(col, maxCol));
     const isConstant = kind === 'CONSTANT';
-    const name = sfgrFreeName(isConstant ? 'CONST' : 'FIELD', sfgrUsedNames('field'), 8);
+    const name = sfgrFreeName(isConstant ? 'CONST' : 'FIELD', sfgrUsedNames('field'), sfgrNameWidth());
     const spec = isConstant
       ? { type: 'D', values: { name: name, length: 4, line: line, column: column, output: 'Y' }, constant: 'Text' }
       : { type: 'D', values: { name: name, length: 10, line: line, column: column, inputAllowed: 'Y' } };
@@ -5804,7 +5826,10 @@ const htmlTemplate = `<!DOCTYPE html>
     const maxRel = (rec.sfgr.columns132 ? 27 : 24) - start + 1;
     const maxCol = rec.sfgr.columns132 ? 132 : 80;
     let minLineDelta = -Infinity, maxLineDelta = Infinity, minColDelta = -Infinity, maxColDelta = Infinity;
-    fields.forEach((f) => {
+    // E13a: moving one element of a WSU array moves them all, so all of them are held inside the screen
+    const lines = fields.filter((f) => f.sfgr && f.sfgr.array).map((f) => f.sfgr.line);
+    const all = lines.length ? fields.concat(rec.fields.filter((f) => f.sfgr && lines.indexOf(f.sfgr.line) >= 0)) : fields;
+    all.forEach((f) => {
       const line = f.location.line, col = f.location.column, len = f.length || 1;
       minLineDelta = Math.max(minLineDelta, 1 - line);
       maxLineDelta = Math.min(maxLineDelta, maxRel - line);
@@ -5823,7 +5848,10 @@ const htmlTemplate = `<!DOCTYPE html>
     fields.forEach((f) => {
       if (!f.sfgr || seen[f.sfgr.line]) return;
       seen[f.sfgr.line] = true;
-      moves.push({ line: f.sfgr.line, newLine: f.location.line + dLine, newColumn: f.location.column + dCol, oldLine: f.location.line, oldColumn: f.location.column });
+      // E13a: an array element sits away from the start the D specification holds; the start is what moves
+      const entry = f.sfgr.array ? sfgrDEntry(f.sfgr.line) : null;
+      const at = entry ? entry.numbers : f.location;
+      moves.push({ line: f.sfgr.line, newLine: at.line + dLine, newColumn: at.column + dCol, oldLine: at.line, oldColumn: at.column });
     });
     if (moves.length === 0 || (!dLine && !dCol)) return;
     sfgrApplyMoves(moves);
@@ -5888,7 +5916,7 @@ const htmlTemplate = `<!DOCTYPE html>
   // wraps onto more rows is resized in its panel).
   function sfgrAddResizeHandle(el, field, recordName) {
     if (selectedKeys.length !== 1 || !el.classList.contains('selected')) return;
-    if (field.nameType !== 'FIELD' || !field.sfgr || field.lengthRaw == null) return;
+    if (field.nameType !== 'FIELD' || !field.sfgr || field.sfgr.array || field.lengthRaw == null) return;
     if ((parseInt(el.getAttribute('data-height'), 10) || 1) > 1) return;
     const handle = document.createElement('div');
     handle.className = 'sfgr-resize-handle';
@@ -5992,7 +6020,7 @@ const htmlTemplate = `<!DOCTYPE html>
         const item = items[p.index];
         const used = p.kind === 'H' ? usedHelp : usedFields;
         let name = item.name;
-        if (name && used[name]) name = sfgrFreeName(name, used, 8);
+        if (name && used[name]) name = sfgrFreeName(name, used, p.kind === 'D' ? sfgrNameWidth() : 8);
         if (name) used[name] = true;
         const steps = [];
         if (name && name !== item.name) steps.push(['name', name]);

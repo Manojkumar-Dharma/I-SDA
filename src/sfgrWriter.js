@@ -270,7 +270,8 @@
     if (entry.kind === 'D' && (key === 'constantData' || key === 'continuation')) {
       return fail('useSetConstant', 'The constant and its continuation column are set with setConstant.');
     }
-    var column = columnOf(TABLES[entry.kind], key);
+    if (entry.array && key === 'length') return fail('wsuArrayLength', 'The length of a WSU array element comes from its E specification.');
+    var column = columnOf(entry.kind === 'D' ? Parser.dColumnsOf(entry) : TABLES[entry.kind], key);
     if (!column) return fail('unknownColumn', 'No column entry "' + key + '" on a ' + entry.kind + ' specification.');
     var made = columnText(entry.kind, column, value);
     if (made.ok === false) return made;
@@ -469,8 +470,16 @@
     return finish(parsed, original, done(parsed, lines, at, at + added.length - 1));
   }
 
+  // a WSU field name is columns 7 - 12; a longer one would run into the array columns (E13a)
+  function wsuSpecProblem(parsed, spec) {
+    var name = spec && spec.type === 'D' && spec.values ? String(spec.values.name || '') : '';
+    return parsed.dialect === 'wsu' && name.length > 6 ? fail('tooWide', 'A WSU field name is up to 6 characters (columns 7 - 12).') : null;
+  }
+
   function insertSpec(text, position, spec) {
     var parsed = load(text);
+    var wsuBad = wsuSpecProblem(parsed, spec);
+    if (wsuBad) return wsuBad;
     var built = buildLines(spec);
     if (built.ok === false) return built;
     var place = placeOf(parsed, position, spec && spec.type);
@@ -492,6 +501,8 @@
       .concat((format.fields || []).map(function (d) { return specOf('D', d); }));
     var built = [];
     for (var i = 0; i < all.length; i++) {
+      var wsuBad = wsuSpecProblem(parsed, all[i]);
+      if (wsuBad) return wsuBad;
       var b = buildLines(all[i]);
       if (b.ok === false) return b;
       built = built.concat(b.lines);

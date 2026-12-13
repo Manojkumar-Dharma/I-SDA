@@ -253,6 +253,7 @@
         });
 
         format.fields.forEach(function (d) {
+          tables.D = Parser.dColumnsOf(d);
           checkEntries(d, 'D', name);
           var dv = d.values || {};
           var n = d.numbers || {};
@@ -372,6 +373,7 @@
     // SYX5150 T neither input nor output; SYX5182 T type S or D outside length 2 - 16; SYX5078 T a second input field with
     // position cursor Y; SYX5293 W lowercase on a numeric, signed numeric or digits-only field (compiler assumes N).
     rule('compilerRules', function () {
+      if (parsed.dialect === 'wsu') return; // these are $SFGR's messages; WSU has its own rules (E13d)
       var outputCols = columnOfKey(Parser.D_COLUMNS, 'output');
       var inputCols = columnOfKey(Parser.D_COLUMNS, 'inputAllowed');
       var lc = columnOfKey(Parser.D_COLUMNS, 'length');

@@ -228,6 +228,9 @@
         return { markdown: build('', 'Sequence number', 1, 5, 'Not processed by the FORMAT procedure; kept as found.', undefined, null, '', false), range: rangeOf(1, 5) };
       }
       if (userDds) return { markdown: userDdsText(), range: rangeOf(6, 80) };
+      // E13a: the columns WSU source uses differently
+      var wsuText = wsuHover(text, raw, type, col);
+      if (wsuText) return { markdown: wsuText.markdown, range: rangeOf(wsuText.from, wsuText.to) };
       if (type !== 'S' && type !== 'H' && type !== 'D') {
         if (col === 6) return { markdown: '**Specification type** (column 6)\n\nS, H or D is required here; ' + code(type) + ' is not one.', range: rangeOf(6, 6) };
         return null;
@@ -273,6 +276,41 @@
     } catch (e) {
       return null;
     }
+  }
+
+  // ---- WSU (E13a) ----------------------------------------------------------------------------------------------------
+
+  var WSU_E_HELP = [
+    [27, 32, 'Array name', 'The array the D specification of the same name shows.'],
+    [36, 39, 'Number of entries', 'Elements in the array; blank means 5.'],
+    [40, 42, 'Length of entry', 'Length of one element; blank means 5 (alphameric) or 15 (numeric).'],
+    [44, 44, 'Decimal positions', 'Blank for an alphameric array.'],
+    [45, 45, 'Sequence', 'A ascending or D descending; blank means A.']
+  ];
+  var WSU_D_HELP = [
+    [7, 12, 'Field or array name', 'Up to 6 characters.'],
+    [13, 14, 'Array elements', 'Elements in each row (fill R) or column (fill C); blank for a field that is not an array.'],
+    [15, 15, 'Fill direction', 'R fills across the rows, C down the columns.'],
+    [16, 16, 'Line skip', 'Lines left between the rows of elements.'],
+    [17, 18, 'Column space', 'Columns between elements.']
+  ];
+  var WSU_PROGRAM = { J: 'Job', T: 'Transaction file', M: 'Master file', C: 'Processing' };
+
+  function wsuHover(text, raw, type, col) {
+    if (type === 'S' || type === 'H' || (type === 'D' && col > 18) || col < 6) return null;
+    if (Parser.detectDialect(text) !== 'wsu' || raw.charAt(6) === '*') return null;
+    var table = type === 'E' ? WSU_E_HELP : type === 'D' ? WSU_D_HELP : null;
+    if (table) {
+      for (var i = 0; i < table.length; i++) {
+        if (col < table[i][0] || col > table[i][1]) continue;
+        var value = raw.slice(table[i][0] - 1, table[i][1]).trim();
+        return { from: table[i][0], to: table[i][1], markdown: '**' + table[i][2] + '** (columns ' + table[i][0] + ' - ' + table[i][1] +
+          ', WSU ' + type + ' specification)\n\n' + table[i][3] + '\n\nCurrent value: ' + (value === '' ? 'blank' : '`' + value + '`') + '.' };
+      }
+    }
+    if (type === 'E') return { from: col, to: col, markdown: '**WSU array specification** (E)' };
+    if (WSU_PROGRAM[type]) return { from: 6, to: 80, markdown: '**WSU ' + WSU_PROGRAM[type] + ' specification** (' + type + ')\n\nPart of the WSU program; the screen designer keeps it as found.' };
+    return null;
   }
 
   // ---- the provider ------------------------------------------------------------------------------------------------

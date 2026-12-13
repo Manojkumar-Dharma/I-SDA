@@ -1,0 +1,33 @@
+00010 * DSPWSUAR - WSU arrays in a display format (DSP-25, DSP-23).
+00020 * WSU Guide SC21-7905-2 ch. 16: 13-14 elements per row or column,
+00030 * 15 fill R rows or C columns, 16 line skip, 17-18 space; the E record
+00040 * has the size. Expected:
+00050 * ARRAYR: 12 entries, length 9, 2 decimals, column 25 = 1 (not a WSU
+00051 * edit code: no editing, width 9): ARRAYR01 to ARRAYR12, 3 per row
+00052 * from line 5 pos 6, skip 1, space 2 (pitch 11), lines 5 7 9 11.
+00053 * ARRAYJ: J edit, 6 entries, 9 digits 2 decimals, width 13, pitch 15:
+00054 * ARRAYJ01 to 06, columns 6 21 36, lines 13 and 15 (SC21-7905-2: J
+00055 * inserts the point, commas and the minus sign).
+00056 * ARRAYY: Y date edit, 6 digits (nn/nn/nn), width 8, pitch 11: ARRAYY01-04
+00057 * 2 per row, columns 6 and 17, lines 17 and 19.
+00058 * ARRAYZ: Z edit, length 5, fill C, 3 per column, pitch 9: ARRAYZ01
+00059 * to 06, columns 6 and 15, lines 21 to 23.
+00061 * ARRAYS: space factor 00, 4 entries of 4 digits, 2 per row: one position
+00062 * is kept (pitch 5): ARRAYS01-04, columns 20 and 25, lines 3, 4 (IAD0095).
+00060 * ARRAYC (no E record) IAD0092; ARRBAD IAD0089; the E record IAD0064.
+00070 * FLDA and FLDB are converted.
+00100SWSUARY      24
+00110DFLDA      10 3 2N  Y
+00120DARRAYR03R102 5 6Y 1
+00130DARRAYC04C001 9 6Y
+00140DARRBAD03X10212 6Y
+00150DFLDB       614 8N  Y
+00160DARRAYJ03R10213 6Y J
+00170DARRAYY02R10317 6Y Y
+00180DARRAYZ03C00421 6Y Z
+00190DARRAYS02R000 320Y
+00200E                    ARRAYR     12  9 2
+00210E                    ARRAYJ      6  9 2
+00220E                    ARRAYY      4  6 0
+00230E                    ARRAYZ      6  5 0
+00240E                    ARRAYS      4  4 0
