@@ -311,11 +311,12 @@
         sourceLine: format.startLine,
         sfgr: {
           sourceLine: format.startLine,
+          dialect: s.dialect || 'sfgr',
           endLine: format.endLine,
           startLine: s.numbers.startLine,
           startLineVariable: s.startLineVariable,
           linesToClear: s.numbers.linesToClear,
-          columns132: entryOf(s.line, 'The 132-column entry (column 39)', sv.columns132, false).kind === 'on',
+          columns132: entryOf(s.line, 'The 132-column entry (column 39)', sv.columns132 || '', false).kind === 'on',
           values: Object.assign({}, sv),
           keyMask: s.keyMask,
           help: format.help.map(function (h) {

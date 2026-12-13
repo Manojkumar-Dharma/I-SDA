@@ -65,6 +65,15 @@
     ['columns132', 39, 39], ['rightToLeft', 40, 40], ['keyMask', 64, 79]
   ]);
 
+  // E13c: the WSU S specification (SC21-7905-2 chapter 16). 31 - 36, 39 - 40, 45 and 60 - 63 are not used.
+  var WSU_S_COLUMNS = table([
+    ['name', 7, 14], ['formatId', 15, 16], ['startLine', 17, 18], ['linesToClear', 19, 20], ['lowercase', 21, 21],
+    ['returnInput', 22, 22], ['resetKeyboard', 23, 24], ['alarm', 25, 26], ['enableFunctionKeys', 27, 27],
+    ['enableCommandKeys', 28, 28], ['blinkCursor', 29, 30], ['nullFill', 37, 38], ['start', 41, 41], ['end', 42, 42],
+    ['entryRequired', 43, 43], ['repeat', 44, 44], ['priority', 46, 46], ['preprocess', 47, 47],
+    ['reviewIndicators', 48, 53], ['insertIndicators', 54, 59], ['keyMask', 64, 79]
+  ]);
+
   var H_COLUMNS = table([
     ['name', 7, 14], ['helpFile', 16, 23], ['helpLibrary', 25, 32], ['upperLeft', 34, 37], ['lowerRight', 39, 42],
     ['suppressSelection', 44, 45], ['restoreFormat', 47, 48], ['boundary', 50, 51], ['onlineDocument', 53, 53]
@@ -252,7 +261,7 @@
       var text = continued && type === 'D';
       continued = !text && type === 'D' && read(CONTINUATION_COLUMN, CONTINUATION_COLUMN) !== ' ';
       if (text || read(7, 7) === '*') continue;
-      if (type === 'S') display = true;
+      if (type === 'S') { display = true; if (isWsuSLine(read)) wsu = true; }
       else if (type === 'D' && (isArrayLine(read) || isWsuConstantLine(read))) wsu = true;
       else if (type === 'E' && isESpec(read)) wsu = true;
       else if (type === 'J' && /^[A-Z$#@]/.test(read(7, 14))) wsu = true;
@@ -260,6 +269,17 @@
     return display && wsu ? 'wsu' : 'sfgr';
   }
 
+
+  // E13c: entries only a WSU S specification has: reset keyboard (23 - 24) or the enter mode sequence (41 - 44)
+  function isWsuSLine(read) {
+    var sequence = read(41, 44);
+    return /^[YN] $/.test(read(23, 24)) || (/^[YN ]{4}$/.test(sequence) && sequence.trim() !== '');
+  }
+
+  /** The columns of an S specification entry, by the dialect that read it. */
+  function sColumnsOf(entry) {
+    return entry && entry.dialect === 'wsu' ? WSU_S_COLUMNS : S_COLUMNS;
+  }
 
   /** The columns of a D specification entry, by the dialect that read it. */
   function dColumnsOf(entry) {
@@ -580,9 +600,13 @@
           i++;
         } else if (kind === 'S') {
           if (!firstDisplayLine) firstDisplayLine = number;
-          var sValues = valuesOf(read, S_COLUMNS);
+          var sValues = valuesOf(read, wsu ? WSU_S_COLUMNS : S_COLUMNS);
           current = formats.length;
           var sEntry = newEntry('S', number, number, readS(number, read, sValues));
+          if (wsu) {
+            sEntry.dialect = 'wsu';
+            if (read(31, 36).trim() !== '') problem(number, 31, 'wsuSpec', 'warning', 'WSU does not use columns 31 - 36 and reads them as blank.');
+          }
           formats.push({ index: current, name: sValues.name, startLine: number, endLine: number,
             s: sEntry, help: [], fields: [], entries: [] });
           i++;
@@ -632,8 +656,83 @@
 
     var result = { bom: bom, eol: dominantEol(lines), lines: lines, entries: entries, formats: formats, problems: problems,
       dialect: dialect, arrays: arrays };
-    if (wsu) checkArrays(result);
+    if (wsu) { checkArrays(result); checkDisplays(result); }
     return result;
+  }
+
+  // E13c: the rules of the WSU S specification (SC21-7905-2 chapter 16)
+  function checkDisplays(parsed) {
+    var ids = {};
+    var levels = {};
+    var indicators = /^(\d\d| {2}){3}$/;
+    parsed.formats.forEach(function (format) {
+      var s = format.s;
+      var v = s.values;
+      function columnsOf(key) { return WSU_S_COLUMNS.filter(function (x) { return x.key === key; })[0]; }
+      function say(key, severity, message) {
+        parsed.problems.push({ line: s.line, column: columnsOf(key).from, code: 'wsuSpec', severity: severity, message: message });
+      }
+      // WSU reads an entry it does not know as blank or N, with no terminal error: a warning
+      function only(key, label, pattern, use) {
+        if (v[key] !== '' && !pattern.test(v[key])) say(key, 'warning', label + ' is "' + v[key] + '"; use ' + use + '.');
+      }
+      only('lowercase', 'Lowercase (column 21)', /^[YN]$/, 'Y or N');
+      only('returnInput', 'Return input (column 22)', /^[YN]$/, 'Y or N');
+      only('resetKeyboard', 'Reset keyboard (columns 23 - 24)', /^[YN]$/, 'Y or N');
+      only('alarm', 'Sound alarm (columns 25 - 26)', /^(Y|N|0[1-9]|[1-8]\d)$/, 'Y, N or an indicator 01 - 89');
+      only('enableFunctionKeys', 'Enable function keys (column 27)', /^[YNR]$/, 'Y, N, R or blank');
+      only('enableCommandKeys', 'Enable command keys (column 28)', /^[YNR]$/, 'Y, N, R or blank');
+      only('blinkCursor', 'Blink cursor (columns 29 - 30)', /^(Y|N|0[1-9]|[1-8]\d)$/, 'Y, N or an indicator 01 - 89');
+      only('nullFill', 'Null fill (columns 37 - 38)', /^(Y|N|0[1-9]|[1-8]\d)$/, 'Y, N or an indicator 01 - 89');
+      only('start', 'Start (column 41)', /^[YN]$/, 'Y or N');
+      only('end', 'End (column 42)', /^[YN]$/, 'Y or N');
+      only('entryRequired', 'Entry required (column 43)', /^[YN]$/, 'Y or N');
+      only('repeat', 'Repeat (column 44)', /^[YN]$/, 'Y or N');
+      only('priority', 'Priority (column 46)', /^[0-3]$/, '0 - 3');
+      only('preprocess', 'Preprocess (column 47)', /^[YN]$/, 'Y or N');
+
+      var id = v.formatId;
+      var level = /^(IJ|IW|EW|EJ)$/.test(id);
+      if (id !== '') {
+        if (id === 'ES') say('formatId', 'error', 'ES cannot be a format ID (columns 15 - 16).');
+        else if (!/^[A-Z0-9$#@]{2}$/.test(id)) say('formatId', 'error', 'A format ID (columns 15 - 16) is two letters or digits.');
+        else if (level) {
+          if (levels[id]) say('formatId', 'error', 'Only one display of a program can have the format ID ' + id + '.');
+          levels[id] = true;
+        } else {
+          if (ids[id]) say('formatId', 'error', 'Two displays have the format ID ' + id + '.');
+          ids[id] = true;
+        }
+      }
+      var filled = function (keys) { return keys.filter(function (k) { return v[k] !== ''; }); };
+      if (level) {
+        filled(['start', 'end', 'repeat', 'priority', 'reviewIndicators', 'insertIndicators']).forEach(function (k) {
+          say(k, 'error', 'With format ID ' + id + ', start, end, repeat, priority and the review and insert indicators (columns 41 - 59) are blank.');
+        });
+      }
+      if (v.resetKeyboard === 'N') {
+        filled(['formatId', 'lowercase', 'returnInput', 'start', 'end', 'entryRequired', 'repeat', 'priority', 'preprocess', 'reviewIndicators', 'insertIndicators']).forEach(function (k) {
+          say(k, 'error', 'With reset keyboard N (columns 23 - 24), columns 15 - 16, 21 - 22 and 41 - 59 are blank.');
+        });
+      }
+      var review = {};
+      ['reviewIndicators', 'insertIndicators'].forEach(function (key) {
+        if (v[key] === '') return;
+        var c = columnsOf(key);
+        var text = columnText(parsed.lines[s.line - 1].text, c.from, c.to);
+        if (!indicators.test(text) || /00|9\d/.test(text.replace(/(..)/g, '$1 '))) {
+          say(key, 'error', 'Record identifying indicators (columns ' + c.from + ' - ' + c.to + ') are up to three indicators 01 - 89, two columns each.');
+          return;
+        }
+        text.match(/../g).forEach(function (n) {
+          if (n === '  ') return;
+          if (key === 'reviewIndicators') review[n] = true;
+          else if (!review[n]) say(key, 'error', 'Insert mode indicator ' + n + ' must also be a review mode indicator (columns 48 - 53) of this display.');
+        });
+      });
+      var odd = (s.keyMask ? s.keyMask.functionKeys : []).filter(function (k) { return k.char !== '2' && k.char !== '3'; });
+      if (odd.length) say('keyMask', 'warning', 'The only function keys of a WSU key mask are 2 (Roll Up) and 3 (Roll Down), not ' + odd.map(function (k) { return k.char; }).join(', ') + '.');
+    });
   }
 
   // one message per array D specification that cannot be drawn in full
@@ -673,6 +772,8 @@
     H_COLUMNS: H_COLUMNS,
     D_COLUMNS: D_COLUMNS,
     E_COLUMNS: E_COLUMNS,
+    WSU_S_COLUMNS: WSU_S_COLUMNS,
+    sColumnsOf: sColumnsOf,
     promptOf: promptOf,
     dColumnsOf: dColumnsOf,
     detectDialect: function (text) { return detectDialect(splitLines(String(text == null ? '' : text))); },

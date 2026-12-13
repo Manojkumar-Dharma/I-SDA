@@ -176,6 +176,7 @@
       var values = entry.values || {};
       var table = tables[type];
       var wsuD = type === 'D' && entry.dialect === 'wsu';
+      if (type === 'S' && entry.dialect === 'wsu') return; // E13c: the parser reports the WSU S specification
       Object.keys(ENTRY[type]).forEach(function (key) {
         var rule1 = ENTRY[type][key];
         // E13b: WSU has five constant types, and any character in column 80 continues (the parser checks it)

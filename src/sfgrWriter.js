@@ -272,7 +272,7 @@
     }
     if (entry.array && key === 'length') return fail('wsuArrayLength', 'The length of a WSU array element comes from its E specification.');
     if (entry.kind === 'D' && entry.dialect === 'wsu' && key === 'length') return fail('wsuLength', 'A WSU D specification has no length column; columns 13 - 18 describe arrays.');
-    var column = columnOf(entry.kind === 'D' ? Parser.dColumnsOf(entry) : TABLES[entry.kind], key);
+    var column = columnOf(entry.kind === 'D' ? Parser.dColumnsOf(entry) : entry.kind === 'S' ? Parser.sColumnsOf(entry) : TABLES[entry.kind], key);
     if (!column) return fail('unknownColumn', 'No column entry "' + key + '" on a ' + entry.kind + ' specification.');
     var made = columnText(entry.kind, column, value);
     if (made.ok === false) return made;

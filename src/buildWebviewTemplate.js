@@ -4974,7 +4974,10 @@ const htmlTemplate = `<!DOCTYPE html>
     const r = rec.sfgr;
     const v = r.values || {};
     const mask = ((r.keyMask && r.keyMask.text) || '').replace(/ /g, '');
-    const known = new Set(SFGR_FUNCTION_KEYS.map((k) => k[0]).concat(SFGR_COMMAND_KEYS));
+    // E13c: a WSU key mask has only the Roll Up and Roll Down function keys
+    const isWsu = r.dialect === 'wsu';
+    const functionKeys = isWsu ? SFGR_FUNCTION_KEYS.filter((k) => k[0] === '2' || k[0] === '3') : SFGR_FUNCTION_KEYS;
+    const known = new Set(functionKeys.map((k) => k[0]).concat(SFGR_COMMAND_KEYS));
     const stray = mask.split('').filter((c) => !known.has(c));
     const startText = r.startLineVariable ? 'V' : (r.startLine == null ? '' : String(r.startLine));
     const clearText = r.linesToClear == null ? '' : String(r.linesToClear);
@@ -4995,21 +4998,40 @@ const htmlTemplate = `<!DOCTYPE html>
     html += sfgrTextRow('name', 'Name', '7 - 14', rec.name, 8, 'Up to 8 characters: A - Z, 0 - 9, # $ @ _ ; the first not a digit.');
     html += sfgrTextRow('startLine', 'Start line', '17 - 18', startText, 2, 'Blank = line 1, 1 - ' + (r.columns132 ? '27' : '24') + ', or V = set by the program.');
     html += sfgrTextRow('linesToClear', 'Lines to clear', '19 - 20', clearText, 2, 'Blank = clear all, or 0 - ' + (r.columns132 ? '27' : '24') + ' lines from the start line.');
-    html += sfgrCheckRow('columns132', '132 columns', '39', !!r.columns132);
-    html += sfgrCheckRow('rightToLeft', 'Right-to-left display', '40', (v.rightToLeft || '').trim() === 'Y');
+    if (!isWsu) {
+      html += sfgrCheckRow('columns132', '132 columns', '39', !!r.columns132);
+      html += sfgrCheckRow('rightToLeft', 'Right-to-left display', '40', (v.rightToLeft || '').trim() === 'Y');
+    } else {
+      html += sfgrTextRow('formatId', 'Format ID', '15 - 16', (v.formatId || '').trim(), 2, 'Two letters or digits the operator selects the display by; IJ, IW, EW, EJ for start and end displays.');
+    }
     html += '<h3>Display control</h3>';
     html += sfgrSelectRow('lowercase', 'Lowercase (format default)', '21', [['', 'Uppercase only (blank)'], ['N', 'Uppercase only (N)'], ['Y', 'Lowercase allowed (Y)']], (v.lowercase || '').trim());
     html += sfgrSelectRow('returnInput', 'Return input', '22', [['', 'Always (blank)'], ['Y', 'Always (Y)'], ['N', 'Only if data was typed (N)']], (v.returnInput || '').trim());
     html += sfgrIndicatorRow('alarm', 'Sound alarm', '25 - 26', v.alarm);
     html += sfgrIndicatorRow('blinkCursor', 'Blink cursor', '29 - 30', v.blinkCursor);
-    html += sfgrIndicatorRow('eraseInput', 'Erase input fields', '31 - 32', v.eraseInput);
-    html += sfgrIndicatorRow('overrideFields', 'Override fields', '33 - 34', v.overrideFields);
-    html += sfgrIndicatorRow('suppressInput', 'Suppress input', '35 - 36', v.suppressInput);
+    if (!isWsu) {
+      html += sfgrIndicatorRow('eraseInput', 'Erase input fields', '31 - 32', v.eraseInput);
+      html += sfgrIndicatorRow('overrideFields', 'Override fields', '33 - 34', v.overrideFields);
+      html += sfgrIndicatorRow('suppressInput', 'Suppress input', '35 - 36', v.suppressInput);
+    }
     html += sfgrIndicatorRow('nullFill', 'Null fill', '37 - 38', v.nullFill);
+    if (isWsu) {
+      const yn = (key, label, column, blank) => sfgrSelectRow(key, label, column, [['', blank], ['Y', 'Yes (Y)'], ['N', 'No (N)']], (v[key] || '').trim());
+      html += yn('resetKeyboard', 'Reset keyboard', '23 - 24', 'Yes (blank)');
+      html += '<h3>Sequence and modes</h3>';
+      html += yn('start', 'Start of a sequence', '41', 'Default (blank)');
+      html += yn('end', 'End of a sequence', '42', 'No (blank)');
+      html += yn('entryRequired', 'Entry required', '43', 'No (blank)');
+      html += yn('repeat', 'Repeat', '44', 'No (blank)');
+      html += sfgrSelectRow('priority', 'Priority', '46', [['', '0 (blank)'], ['0', '0 - least often'], ['1', '1'], ['2', '2'], ['3', '3 - most often']], (v.priority || '').trim());
+      html += yn('preprocess', 'Preprocess', '47', 'No (blank)');
+      html += sfgrTextRow('reviewIndicators', 'Review mode indicators', '48 - 53', (v.reviewIndicators || '').trim(), 6, 'Up to three indicators 01 - 89, typed together, for example 0102.');
+      html += sfgrTextRow('insertIndicators', 'Insert mode indicators', '54 - 59', (v.insertIndicators || '').trim(), 6, 'Each must also be a review mode indicator.');
+    }
     html += '<h3>Keys</h3>';
     html += sfgrSelectRow('enableFunctionKeys', 'Enable function keys', '27', SFGR_ENABLE_OPTIONS, (v.enableFunctionKeys || '').trim());
     html += '<div class="hint-small">' + DspfEngine.escapeHtml(fkMeaning) + '</div>';
-    html += '<div class="sfgr-key-grid" id="sfgrFunctionKeys">' + sfgrKeyButtons(mask, SFGR_FUNCTION_KEYS) + '</div>';
+    html += '<div class="sfgr-key-grid" id="sfgrFunctionKeys">' + sfgrKeyButtons(mask, functionKeys) + '</div>';
     html += sfgrSelectRow('enableCommandKeys', 'Enable command keys', '28', SFGR_ENABLE_OPTIONS, (v.enableCommandKeys || '').trim());
     html += '<div class="hint-small">' + DspfEngine.escapeHtml(ckMeaning) + '</div>';
     html += '<div class="sfgr-key-grid" id="sfgrCommandKeys">' + sfgrKeyButtons(mask, SFGR_COMMAND_KEYS) + '</div>';
@@ -5064,6 +5086,19 @@ const htmlTemplate = `<!DOCTYPE html>
       const n = Number(t);
       if (!/^[0-9]+$/.test(t) || n < 1 || n > maxLine) return { error: 'Start line is blank, V, or 1 - ' + maxLine + '.' };
       return { value: n };
+    }
+    if (key === 'formatId') {
+      const t = String(raw).trim().toUpperCase();
+      if (t !== '' && (t === 'ES' || t.length !== 2 || t.split('').some((c) => SFGR_NAME_CHARS.indexOf(c) < 0 || c === '_'))) return { error: 'A format ID is blank or two letters or digits (not ES).' };
+      return { value: t };
+    }
+    if (key === 'reviewIndicators' || key === 'insertIndicators') {
+      const t = String(raw).split(' ').join('');
+      const pairs = t.match(/../g) || [];
+      if (t.length > 6 || t.length % 2 || pairs.some((p) => !(Number(p) >= 1 && Number(p) <= 89) || p.split('').some((c) => '0123456789'.indexOf(c) < 0))) {
+        return { error: 'Up to three indicators 01 - 89, two digits each.' };
+      }
+      return { value: t };
     }
     if (key === 'linesToClear') {
       const t = String(raw).trim();

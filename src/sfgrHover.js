@@ -299,12 +299,36 @@
     [57, 79, 'Constant data', 'The initial value, prompt (in apostrophes) or message id. One continuation line (columns 7 - 79) is allowed.'],
     [80, 80, 'Continuation', 'Any character but a blank: the constant continues on the next D line.']
   ];
+  var YN = 'Y or N; blank or anything else is read as N.';
+  var WSU_S_HELP = [
+    [7, 14, 'Display format name', 'Up to 8 characters; unique in the program.'],
+    [15, 16, 'Format ID', 'Lets the operator select the display. IJ, IW, EW and EJ mark the displays of the start and end of the job or work station.'],
+    [17, 18, 'Start line', '1 - 24, or V: the reserved field *SLNO gives it.'],
+    [19, 20, 'Lines to clear', '0 - 24; blank or 24 clears the whole screen.'],
+    [21, 21, 'Lowercase', YN],
+    [22, 22, 'Return input', 'Y returns all input fields even when nothing was typed. ' + YN],
+    [23, 24, 'Reset keyboard', 'N: the display is not processed; columns 15 - 16, 21 - 22 and 41 - 59 are then blank. Blank is Y.'],
+    [25, 26, 'Sound alarm', 'Y, N or an indicator 01 - 89.'],
+    [27, 27, 'Enable function keys', 'Y the Roll keys of the key mask, N all but those, R keep the current mask, blank only the Roll keys.'],
+    [28, 28, 'Enable command keys', 'Y the keys of the key mask, N all but those, R keep the current mask, blank all of them.'],
+    [29, 30, 'Blink cursor', 'Y, N or an indicator 01 - 89.'],
+    [37, 38, 'Null fill', 'Y, N or an indicator 01 - 89.'],
+    [41, 41, 'Start', 'Y: the first display of a sequence.'],
+    [42, 42, 'End', 'Y: the last display of a sequence.'],
+    [43, 43, 'Entry required', 'Y: the display cannot be bypassed in enter mode.'],
+    [44, 44, 'Repeat', 'Y: the display repeats until the operator leaves it.'],
+    [46, 46, 'Priority', 'Expected frequency of use, 0 (least) - 3 (most).'],
+    [47, 47, 'Preprocess', 'Y: the calculations of this display run before it is shown.'],
+    [48, 53, 'Review mode indicators', 'Up to three record identifying indicators, two columns each.'],
+    [54, 59, 'Insert mode indicators', 'Up to three, each also a review mode indicator.'],
+    [64, 79, 'Key mask', 'A - N and P - Y are command keys 1 - 14 and 15 - 24; 2 and 3 are Roll Up and Roll Down.']
+  ];
   var WSU_PROGRAM = { J: 'Job', T: 'Transaction file', M: 'Master file', C: 'Processing' };
 
   function wsuHover(raw, type, col) {
-    if (type === 'S' || type === 'H' || (type === 'D' && col > 18 && col < 56) || col < 6) return null;
+    if (type === 'H' || (type === 'D' && col > 18 && col < 56) || col < 6 || (type === 'S' && col === 6)) return null;
     if (raw.charAt(6) === '*') return null;
-    var table = type === 'E' ? WSU_E_HELP : type === 'D' ? WSU_D_HELP : null;
+    var table = type === 'S' ? WSU_S_HELP : type === 'E' ? WSU_E_HELP : type === 'D' ? WSU_D_HELP : null;
     if (table) {
       for (var i = 0; i < table.length; i++) {
         if (col < table[i][0] || col > table[i][1]) continue;
@@ -313,6 +337,7 @@
           ', WSU ' + type + ' specification)\n\n' + table[i][3] + '\n\nCurrent value: ' + (value === '' ? 'blank' : '`' + value + '`') + '.' };
       }
     }
+    if (type === 'S') return { from: col, to: col, markdown: '**Not used** (column ' + col + ', WSU S specification)\n\nKeep it blank.' };
     if (type === 'E') return { from: col, to: col, markdown: '**WSU array specification** (E)' };
     if (WSU_PROGRAM[type]) return { from: 6, to: 80, markdown: '**WSU ' + WSU_PROGRAM[type] + ' specification** (' + type + ')\n\nPart of the WSU program; the screen designer keeps it as found.' };
     return null;
