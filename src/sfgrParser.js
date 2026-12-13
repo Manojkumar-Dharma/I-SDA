@@ -210,8 +210,24 @@
     return 'unknownType';
   }
 
-  function hasContinuation(read) {
-    return read(CONTINUATION_COLUMN, CONTINUATION_COLUMN) === 'X';
+  // SFGR: X in column 80. WSU (E13b): any character but a blank.
+  function hasContinuation(read, wsu) {
+    var c = read(CONTINUATION_COLUMN, CONTINUATION_COLUMN);
+    return wsu ? c !== ' ' : c === 'X';
+  }
+
+  /** The text of a WSU prompt (constant type P): columns 57 on without the apostrophes, a doubled one as one. */
+  function promptOf(constantText) {
+    var t = String(constantText == null ? '' : constantText);
+    if (t.length >= 2 && t.charAt(0) === "'" && t.charAt(t.length - 1) === "'") return t.slice(1, -1).replace(/''/g, "'");
+    return t;
+  }
+
+  // E13b: a WSU constant type only WSU source has: a quoted prompt (P) or a field name as its own prompt (F)
+  function isWsuConstantLine(read) {
+    var type = read(56, 56);
+    if (type === 'P') return read(57, 57) === "'";
+    return type === 'F' && read(57, 80).trim() === '' && /^[A-Z&$#@]/.test(read(7, 12));
   }
 
   // ---- WSU ----------------------------------------------------------------------------------------------------------
@@ -229,17 +245,21 @@
   function detectDialect(lines) {
     var display = false;
     var wsu = false;
+    var continued = false; // the line before is a D line whose constant runs on: this line is text, not columns
     for (var i = 0; i < lines.length; i++) {
       var read = readerOf(lines[i].text);
       var type = read(6, 6);
-      if (read(7, 7) === '*') continue;
+      var text = continued && type === 'D';
+      continued = !text && type === 'D' && read(CONTINUATION_COLUMN, CONTINUATION_COLUMN) !== ' ';
+      if (text || read(7, 7) === '*') continue;
       if (type === 'S') display = true;
-      else if (type === 'D' && isArrayLine(read)) wsu = true;
+      else if (type === 'D' && (isArrayLine(read) || isWsuConstantLine(read))) wsu = true;
       else if (type === 'E' && isESpec(read)) wsu = true;
       else if (type === 'J' && /^[A-Z$#@]/.test(read(7, 14))) wsu = true;
     }
     return display && wsu ? 'wsu' : 'sfgr';
   }
+
 
   /** The columns of a D specification entry, by the dialect that read it. */
   function dColumnsOf(entry) {
@@ -416,13 +436,13 @@
     function readD(first, read, values) {
       var last = first;
       var pieces = [read(CONSTANT_FIRST, CONSTANT_LAST)];
-      var more = hasContinuation(read);
+      var more = hasContinuation(read, wsu);
       var widths = [CONSTANT_LAST - CONSTANT_FIRST + 1];
       while (more) {
         var next = lines[last]; // the line after `last` (lines are 0-based)
-        if (!next || columnText(next.text, 6, 6) !== 'D') {
+        if (!next || columnText(next.text, 6, 6) !== 'D' || (wsu && columnText(next.text, 7, 7) === '*')) {
           problem(last, CONTINUATION_COLUMN, 'unmatchedContinuation', 'error',
-            'X in column 80 says the constant continues on the next line, but ' +
+            (wsu ? 'The character' : 'X') + ' in column 80 says the constant continues on the next line, but ' +
             (next ? 'that line is not a D line.' : 'the source ends here.'));
           break;
         }
@@ -431,7 +451,11 @@
         var nextRead = readerOf(next.text);
         pieces.push(nextRead(CONTINUATION_FIRST, CONTINUATION_LAST));
         widths.push(CONTINUATION_LAST - CONTINUATION_FIRST + 1);
-        more = hasContinuation(nextRead);
+        more = hasContinuation(nextRead, wsu);
+        if (more && wsu) {
+          problem(last, CONTINUATION_COLUMN, 'wsuContinuation', 'error', 'WSU allows one continuation line for a constant; column 80 of the continuation line is blank.');
+          more = false;
+        }
       }
       // a piece that is followed by another keeps its full width (the file trims trailing blanks, the constant
       // does not); the end of the constant is trimmed
@@ -460,10 +484,28 @@
         continuationLines: last - first,
         shiftJoins: joined.joins
       };
+      if (wsu) {
+        // E13b: C is the field's initial value; P, F and D put a prompt in front of the field (P alone is a constant)
+        var named = values.name !== '';
+        if (type === 'F' || type === 'D' || (type === 'P' && named)) detail.role = 'field';
+        else if (type === 'P') detail.role = 'constant';
+        checkWsuConstant(first, values, constantText);
+      }
       if (type === 'M') {
         detail.message = { id: read(57, 60).trim(), member: read(61, 62).trim() };
       }
       return { last: last, detail: detail };
+    }
+
+    // E13b: what each WSU constant type needs (SC21-7905-2 chapter 16)
+    function checkWsuConstant(number, values, constantText) {
+      var type = values.constantType;
+      var input = values.inputAllowed === 'Y';
+      function say(column, message, severity) { problem(number, column, 'wsuConstant', severity || 'error', message); }
+      if ((type === '' || type === 'F') && constantText !== '') say(57, 'With constant type ' + (type || 'blank') + ', columns 57 - 79 are blank.');
+      if ((type === 'C' || type === 'D' || type === 'F') && values.name === '') say(7, 'Constant type ' + type + ' needs a field name in columns 7 - 12.');
+      else if ((type === 'C' || type === 'D') && !input) say(26, 'Constant type ' + type + ' is the initial value of an input field: Input Allowed (column 26) is Y.');
+      if (type === 'P' && !/^'.*'$/.test(constantText)) say(57, 'A WSU prompt (constant type P) is enclosed in apostrophes.', 'warning');
     }
 
     // a WSU program specification ends the run of comment and blank lines that travel with the format above it
@@ -631,6 +673,7 @@
     H_COLUMNS: H_COLUMNS,
     D_COLUMNS: D_COLUMNS,
     E_COLUMNS: E_COLUMNS,
+    promptOf: promptOf,
     dColumnsOf: dColumnsOf,
     detectDialect: function (text) { return detectDialect(splitLines(String(text == null ? '' : text))); },
     arrayLayout: arrayLayout,

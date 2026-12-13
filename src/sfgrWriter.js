@@ -271,6 +271,7 @@
       return fail('useSetConstant', 'The constant and its continuation column are set with setConstant.');
     }
     if (entry.array && key === 'length') return fail('wsuArrayLength', 'The length of a WSU array element comes from its E specification.');
+    if (entry.kind === 'D' && entry.dialect === 'wsu' && key === 'length') return fail('wsuLength', 'A WSU D specification has no length column; columns 13 - 18 describe arrays.');
     var column = columnOf(entry.kind === 'D' ? Parser.dColumnsOf(entry) : TABLES[entry.kind], key);
     if (!column) return fail('unknownColumn', 'No column entry "' + key + '" on a ' + entry.kind + ' specification.');
     var made = columnText(entry.kind, column, value);
@@ -305,6 +306,11 @@
     return more || keepPadding ? next : rtrim(next);
   }
 
+  // a WSU prompt (constant type P) is written between apostrophes, an apostrophe inside it doubled
+  function quoted(t) {
+    return t === '' || /^'.*'$/.test(t) ? t : "'" + t.replace(/'/g, "''") + "'";
+  }
+
   // the text box shows a shift character as a blank (the compiler listing prints it so)
   function displayOf(t) { return String(t).replace(/[\u000e\u000f]/g, ' '); }
 
@@ -315,6 +321,9 @@
     if (!entry) return fail('noSuchEntry', 'No entry at that place.');
     if (entry.kind !== 'D') return fail('notAD', 'A constant belongs to a D specification.');
     var wanted = String(constantText == null ? '' : constantText);
+    var wsu = entry.dialect === 'wsu';
+    if (wsu && entry.values.constantType === 'F' && wanted !== '') return fail('noConstant', 'With constant type F the field name is the prompt: columns 57 - 79 are blank.');
+    if (wsu && entry.values.constantType === 'P') wanted = quoted(wanted);
     if (SHIFT.test(wanted)) return fail('shiftCharacters', 'A constant with DBCS shift characters is edited in Raw source; the text box cannot place them.');
     if (CONTROL.test(wanted)) return fail('badValue', 'A constant holds a control character.');
     if (entry.shiftJoins || SHIFT.test(entry.constantText)) {
@@ -322,6 +331,7 @@
       return fail('shiftCharacters', 'This constant holds DBCS shift characters; edit it in Raw source, where they are kept as written.');
     }
     var pieces = constantPieces(wanted, keepBlanks);
+    if (wsu && pieces.length > 2) return fail('tooLong', 'A WSU constant has one continuation line: at most ' + (FIRST_WIDTH + NEXT_WIDTH) + ' characters.');
     if (!keepBlanks && rtrim(wanted) === entry.constantText) return unchanged(text);
 
     var lines = linesOf(parsed);
@@ -362,7 +372,8 @@
     var lines = linesOf(parsed);
     var lastAt = entry.endLine - 1;
     var lastText = lines[lastAt].text;
-    if (get(lastText, CONTINUATION_COLUMN, CONTINUATION_COLUMN) !== 'X') return unchanged(text);
+    var flag = get(lastText, CONTINUATION_COLUMN, CONTINUATION_COLUMN);
+    if (entry.dialect === 'wsu' ? flag === ' ' : flag !== 'X') return unchanged(text);
     if (mode === 'remove') {
       lines[lastAt].text = rtrim(put(lastText, CONTINUATION_COLUMN, CONTINUATION_COLUMN, ' '));
       return finish(parsed, text, done(parsed, lines, entry.endLine, entry.endLine));
@@ -472,15 +483,26 @@
 
   // a WSU field name is columns 7 - 12; a longer one would run into the array columns (E13a)
   function wsuSpecProblem(parsed, spec) {
-    var name = spec && spec.type === 'D' && spec.values ? String(spec.values.name || '') : '';
-    return parsed.dialect === 'wsu' && name.length > 6 ? fail('tooWide', 'A WSU field name is up to 6 characters (columns 7 - 12).') : null;
+    if (parsed.dialect !== 'wsu' || !spec || spec.type !== 'D') return null;
+    var values = spec.values || {};
+    if (String(values.name || '').length > 6) return fail('tooWide', 'A WSU field name is up to 6 characters (columns 7 - 12).');
+    if (values.length !== undefined && values.length !== null && values.length !== '') return fail('wsuLength', 'A WSU D specification has no length column; columns 13 - 18 describe arrays.');
+    var constant = spec.constant == null ? '' : String(spec.constant);
+    var room = (values.constantType === 'P' ? quoted(constant) : constant).length;
+    return room > FIRST_WIDTH + NEXT_WIDTH ? fail('tooLong', 'A WSU constant has one continuation line: at most ' + (FIRST_WIDTH + NEXT_WIDTH) + ' characters.') : null;
+  }
+
+  // E13b: a WSU prompt given without its apostrophes gets them
+  function wsuSpec(parsed, spec) {
+    if (parsed.dialect !== 'wsu' || !spec || spec.type !== 'D' || !spec.values || spec.values.constantType !== 'P' || spec.constant == null) return spec;
+    return Object.assign({}, spec, { constant: quoted(String(spec.constant)) });
   }
 
   function insertSpec(text, position, spec) {
     var parsed = load(text);
     var wsuBad = wsuSpecProblem(parsed, spec);
     if (wsuBad) return wsuBad;
-    var built = buildLines(spec);
+    var built = buildLines(wsuSpec(parsed, spec));
     if (built.ok === false) return built;
     var place = placeOf(parsed, position, spec && spec.type);
     if (place.ok === false) return place;
@@ -503,7 +525,7 @@
     for (var i = 0; i < all.length; i++) {
       var wsuBad = wsuSpecProblem(parsed, all[i]);
       if (wsuBad) return wsuBad;
-      var b = buildLines(all[i]);
+      var b = buildLines(wsuSpec(parsed, all[i]));
       if (b.ok === false) return b;
       built = built.concat(b.lines);
     }

@@ -122,12 +122,12 @@
   function charLength(line) { return HAS_SURROGATE.test(line) ? Array.from(line).length : line.length; }
 
   /** Per line: true when it continues the constant of the D line before it (that one has X in column 80). */
-  function continuationFlags(lines, upTo) {
+  function continuationFlags(lines, upTo, wsu) {
     var flags = [];
     for (var i = 0; i <= upTo; i++) {
       var prev = i > 0 ? lines[i - 1] : null;
       var is = false;
-      if (prev !== null && colText(lines[i], 6, 6) === 'D' && colText(prev, 6, 6) === 'D' && colText(prev, 80, 80) === 'X') {
+      if (prev !== null && colText(lines[i], 6, 6) === 'D' && colText(prev, 6, 6) === 'D' && (wsu ? colText(prev, 80, 80).trim() !== '' : colText(prev, 80, 80) === 'X')) {
         is = flags[i - 1] || colText(prev, 7, 7) !== '*';
       }
       flags.push(is);
@@ -213,7 +213,8 @@
       var col = unitToChar(raw, character) + 1;           // 1-based column of the cursor
       if (col > length || col > 80) return null;
 
-      var flags = continuationFlags(lines, line);
+      var isWsu = Parser.detectDialect(text) === 'wsu';
+      var flags = continuationFlags(lines, line, isWsu);
       var type = colText(raw, 6, 6);
       var userDds = colText(raw, 1, 4) === '*DDS' && colText(raw, 5, 5) === ' ' && colText(raw, 7, 7) === '*';
       var rangeOf = function (from, to) {
@@ -229,7 +230,7 @@
       }
       if (userDds) return { markdown: userDdsText(), range: rangeOf(6, 80) };
       // E13a: the columns WSU source uses differently
-      var wsuText = wsuHover(text, raw, type, col);
+      var wsuText = isWsu && !flags[line] ? wsuHover(raw, type, col) : null;
       if (wsuText) return { markdown: wsuText.markdown, range: rangeOf(wsuText.from, wsuText.to) };
       if (type !== 'S' && type !== 'H' && type !== 'D') {
         if (col === 6) return { markdown: '**Specification type** (column 6)\n\nS, H or D is required here; ' + code(type) + ' is not one.', range: rangeOf(6, 6) };
@@ -247,9 +248,10 @@
       if (cont) {
         if (col === 80) {
           var x = colText(raw, 80, 80);
+          if (isWsu) return { markdown: '**Continuation** (column 80, WSU)\n\nWSU allows one continuation line, so this column is blank here.', range: rangeOf(80, 80) };
           return { markdown: '**Continuation** (column 80, D continuation line)\n\nX means the next D line continues the constant.\n\nCurrent value: ' + (x === 'X' ? '`X`: the next D line continues the constant.' : 'blank: the constant ends here.'), range: rangeOf(80, 80) };
         }
-        return { markdown: '**Constant continuation** (' + columnsLabel(7, 79) + ', D continuation line)\n\nThe previous D line has X in column 80, so this line is more of its constant, not a field definition. Columns 7 - 79 are text.', range: rangeOf(7, 79) };
+        return { markdown: '**Constant continuation** (' + columnsLabel(7, 79) + ', D continuation line)\n\nThe previous D line has ' + (isWsu ? 'a character' : 'X') + ' in column 80, so this line is more of its constant, not a field definition. Columns 7 - 79 are text.', range: rangeOf(7, 79) };
       }
 
       var table = type === 'S' ? Parser.S_COLUMNS : type === 'H' ? Parser.H_COLUMNS : Parser.D_COLUMNS;
@@ -292,13 +294,16 @@
     [13, 14, 'Array elements', 'Elements in each row (fill R) or column (fill C); blank for a field that is not an array.'],
     [15, 15, 'Fill direction', 'R fills across the rows, C down the columns.'],
     [16, 16, 'Line skip', 'Lines left between the rows of elements.'],
-    [17, 18, 'Column space', 'Columns between elements.']
+    [17, 18, 'Column space', 'Columns between elements.'],
+    [56, 56, 'Constant type', 'C initial value of an input field; D initial value with the field name as prompt; P prompt in apostrophes (the field follows it after one blank); F the field name is the prompt (6 positions, then the field); M message id; blank none.'],
+    [57, 79, 'Constant data', 'The initial value, prompt (in apostrophes) or message id. One continuation line (columns 7 - 79) is allowed.'],
+    [80, 80, 'Continuation', 'Any character but a blank: the constant continues on the next D line.']
   ];
   var WSU_PROGRAM = { J: 'Job', T: 'Transaction file', M: 'Master file', C: 'Processing' };
 
-  function wsuHover(text, raw, type, col) {
-    if (type === 'S' || type === 'H' || (type === 'D' && col > 18) || col < 6) return null;
-    if (Parser.detectDialect(text) !== 'wsu' || raw.charAt(6) === '*') return null;
+  function wsuHover(raw, type, col) {
+    if (type === 'S' || type === 'H' || (type === 'D' && col > 18 && col < 56) || col < 6) return null;
+    if (raw.charAt(6) === '*') return null;
     var table = type === 'E' ? WSU_E_HELP : type === 'D' ? WSU_D_HELP : null;
     if (table) {
       for (var i = 0; i < table.length; i++) {

@@ -185,12 +185,26 @@
       var isMessage = v.constantType === 'M';
       // a DBCS shift character is one blank cell (the compiler listing prints it so, and it counts as data)
       var text = isMessage ? '[' + (entry.message ? entry.message.id : '') + ']' : String(entry.constantText || '').replace(/[\u000e\u000f]/g, ' ');
+      // E13b: WSU. A prompt (P, or the field name for F and D) sits where the specification says and the field follows
+      // it after one blank; a name prompt takes 6 positions. A constant has no length column: it is as long as its text.
+      var isWsu = entry.dialect === 'wsu';
+      var wsuType = isWsu ? v.constantType : '';
+      if (wsuType === 'P') text = SfgrParser.promptOf(text);
+      var prompted = v.name !== '' && (wsuType === 'P' || wsuType === 'F' || wsuType === 'D');
+      var promptText = !prompted ? '' : wsuType === 'P' ? text : v.name;
+      var offset = !prompted ? 0 : wsuType === 'P' ? promptText.length + 1 : 7;
+      var initial = wsuType === 'D' ? text : null; // the initial value of the field behind a D prompt
 
       var attributes = dspatrKeywords(entry);
 
       function make(parts) {
         var usage = parts.usage;
         var length = n.length;
+        if (isWsu && !entry.array) {
+          // the length of a WSU field is not on this specification; an initial value is at least that long
+          var known = parts.nameType === 'CONSTANT' ? text : parts.dftval != null ? parts.dftval : '';
+          if (known !== '') length = known.length;
+        }
         var field = {
           nameType: parts.nameType,
           name: parts.nameType === 'CONSTANT' ? '' : v.name,
@@ -202,7 +216,7 @@
           decimalPositionsRaw: parts.nameType !== 'CONSTANT' && ddsType === 'S' ? '0' : null,
           decimalPositions: parts.nameType !== 'CONSTANT' && ddsType === 'S' ? 0 : null,
           usage: usage,
-          location: { line: n.line, column: n.column, relativeColumnOffset: null },
+          location: { line: n.line, column: n.column === null || !offset ? n.column : n.column + offset, relativeColumnOffset: null },
           conditions: parts.conditions || [],
           keywords: attributes.map(copyKeyword),
           constantValue: parts.nameType === 'CONSTANT' ? padEnd(text, length) : null,
@@ -217,6 +231,7 @@
             message: isMessage && entry.message ? { id: entry.message.id, member: entry.message.member } : null
           }
         };
+        if (prompted) field.sfgr.linked = true; // the field does not start where the specification does
         var lower = lowerKeyword(entry, formatValues, usage, ddsType);
         if (lower) field.keywords.push(lower);
         if (parts.dftval != null) field.keywords.push(keyword('DFTVAL', quote(parts.dftval), [], entry.line));
@@ -224,6 +239,16 @@
       }
 
       var outputs = out.kind === 'on' || out.kind === 'indicator';
+      // the prompt is shown whatever the field's output indicator says, without the field's attributes
+      function withPrompt(made) {
+        if (!prompted) return made;
+        var prompt = make({ nameType: 'CONSTANT', usage: null, part: 'prompt' });
+        prompt.location = { line: n.line, column: n.column, relativeColumnOffset: null };
+        prompt.length = promptText.length;
+        prompt.constantValue = promptText;
+        prompt.keywords = [];
+        return [prompt].concat(made);
+      }
       if (isConstant && !input) {
         if (out.kind === 'indicator') {
           return [
@@ -234,11 +259,11 @@
         return [make({ nameType: 'CONSTANT', usage: null, part: 'whole' })];
       }
       if (input) {
-        return [make({ nameType: 'FIELD', usage: outputs ? 'B' : 'I', part: 'whole', dftval: isConstant && !isMessage ? text : null })];
+        return withPrompt([make({ nameType: 'FIELD', usage: outputs ? 'B' : 'I', part: 'whole', dftval: isConstant && !isMessage ? text : initial })]);
       }
-      if (out.kind === 'on') return [make({ nameType: 'FIELD', usage: 'O', part: 'whole' })];
-      if (out.kind === 'indicator') return [make({ nameType: 'FIELD', usage: 'O', part: 'whole', conditions: [condition(out.number, false, entry.line)] })];
-      return [make({ nameType: 'FIELD', usage: 'H', part: 'whole' })]; // neither output nor input: nothing to draw
+      if (out.kind === 'on') return withPrompt([make({ nameType: 'FIELD', usage: 'O', part: 'whole' })]);
+      if (out.kind === 'indicator') return withPrompt([make({ nameType: 'FIELD', usage: 'O', part: 'whole', conditions: [condition(out.number, false, entry.line)] })]);
+      return withPrompt([make({ nameType: 'FIELD', usage: 'H', part: 'whole' })]); // neither output nor input: nothing to draw
     }
 
     // E13a: a WSU array D specification is one field (or constant and field) per element, placed by the parser's
@@ -256,7 +281,7 @@
           f.keywords = base.keywords.map(copyKeyword);
           f.conditions = base.conditions.slice();
           f.entrySourceLines = base.entrySourceLines.slice();
-          f.sfgr = Object.assign({}, base.sfgr, { array: true, element: layout.known ? el.index : null });
+          f.sfgr = Object.assign({}, base.sfgr, { array: true, linked: true, element: layout.known ? el.index : null });
           if (f.nameType === 'CONSTANT') {
             f.constantValue = padEnd(String(base.constantValue).replace(/\s+$/, ''), layout.length);
           } else {

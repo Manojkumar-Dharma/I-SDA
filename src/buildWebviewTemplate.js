@@ -5268,6 +5268,10 @@ const htmlTemplate = `<!DOCTYPE html>
     return notes;
   }
 
+  // E13b: the constant types of a WSU D specification
+  const SFGR_WSU_CONSTANT_TYPES = [['', 'None (blank)'], ['C', 'Initial value (C)'], ['D', 'Initial value, name as prompt (D)'],
+    ['P', 'Prompt in apostrophes (P)'], ['F', 'Name as prompt (F)'], ['M', 'Message (M)']];
+
   function renderSfgrFieldProps(found) {
     const esc = DspfEngine.escapeHtml;
     const f = found.field;
@@ -5307,7 +5311,7 @@ const htmlTemplate = `<!DOCTYPE html>
       // E13a: a WSU array has no length on its D specification; it is read from the E specification
       html += '<div class="sfgr-note">WSU array: ' + esc(v.elements || '?') + (v.fill === 'C' ? ' per column' : ' per row') + ' (columns 13 - 18). ' +
         'The element length comes from the E specification; edit the array columns in Raw source below.</div>';
-    } else {
+    } else if (!isWsu) {
       html += sfgrTextRow('length', 'Length', '15 - 18', v.length || '', 4, 'Blank, or 1 - ' + (rf.columns132 ? '3563' : '1919') + '.');
     }
     html += sfgrTextRow('line', 'Line', '19 - 20', v.line || '', 2, '1 - ' + maxLine + ', relative to the start line (screen row ' + (startLine + (entry.numbers.line || 1) - 1) + ').');
@@ -5337,16 +5341,16 @@ const htmlTemplate = `<!DOCTYPE html>
     const notes = sfgrFieldNotes(v);
     if (notes.length) html += notes.map((n) => '<div class="sfgr-note">' + esc(n) + '</div>').join('');
     html += '<h3>Constant</h3>';
-    html += sfgrSelectRow('constantType', 'Constant type', '56', [['', 'None - a field (blank)'], ['C', 'Constant text (C)'], ['M', 'Message (M)']], (v.constantType || '').trim());
+    html += sfgrSelectRow('constantType', 'Constant type', '56', isWsu ? SFGR_WSU_CONSTANT_TYPES : [['', 'None - a field (blank)'], ['C', 'Constant text (C)'], ['M', 'Message (M)']], (v.constantType || '').trim());
     if (isMessage) {
       const id = (v.constantData || '').slice(0, 4).trim();
       html += '<div class="field-row"><label>' + sfgrColLabel('Message id', '57 - 60') + '</label><input type="text" maxlength="4" data-sfgr-key="messageId" data-sfgr-kind="message" value="' + esc(id) + '" /></div>';
       const member = (v.constantData || '').slice(4, 6).trim();
       html += sfgrSelectRow('messageMember', 'Message member', '61 - 62', SFGR_MESSAGE_MEMBERS, member);
     } else {
-      html += '<div class="field-row"><label>' + sfgrColLabel('Constant text', '57 - 79, then 7 - 79 on each continuation line') + '</label><textarea data-sfgr-key="constantText" data-sfgr-kind="constant" rows="3"' + (hasShift ? ' readonly' : '') + '>' + esc(text) + '</textarea>' +
+      html += '<div class="field-row"><label>' + sfgrColLabel('Constant text', isWsu ? '57 - 79, then 7 - 79 on one continuation line' : '57 - 79, then 7 - 79 on each continuation line') + '</label><textarea data-sfgr-key="constantText" data-sfgr-kind="constant" rows="3"' + (hasShift ? ' readonly' : '') + '>' + esc(text) + '</textarea>' +
         (hasShift ? '<div class="hint-small" id="sfgrShiftNote">This constant holds DBCS shift characters (SO / SI), shown here as blanks. Edit it in Raw source below, where they are kept as written.</div>' : '') +
-        '<div class="hint-small" id="sfgrConstantCount">' + text.length + ' character' + (text.length === 1 ? '' : 's') + ' on ' + pieces + ' source line' + (pieces === 1 ? '' : 's') + ' (the first holds ' + SFGR_CONSTANT_FIRST + ', each continuation ' + SFGR_CONSTANT_NEXT + ').</div></div>';
+        '<div class="hint-small" id="sfgrConstantCount">' + text.length + ' character' + (text.length === 1 ? '' : 's') + ' on ' + pieces + ' source line' + (pieces === 1 ? '' : 's') + ' (the first holds ' + SFGR_CONSTANT_FIRST + (isWsu ? ', the one continuation ' : ', each continuation ') + SFGR_CONSTANT_NEXT + ').</div></div>';
     }
     html += '<h3>Source</h3>';
     html += sfgrRowsHtml([
@@ -5615,7 +5619,7 @@ const htmlTemplate = `<!DOCTYPE html>
       let newLine = Math.min(Math.max(1, target[k].row), Math.max(1, maxLine));
       let newColumn = Math.min(Math.max(2, target[k].col), Math.max(2, maxCol - i.w + 1));
       let oldLine = i.row, oldColumn = i.col;
-      if (items[k].field.sfgr.array) {
+      if (items[k].field.sfgr.linked) {
         // E13a: the D specification holds the start of the array, not this element; move the start by the same amount
         const entry = sfgrDEntry(i.line);
         if (!entry || movedArrays[i.line]) return;
@@ -5776,9 +5780,15 @@ const htmlTemplate = `<!DOCTYPE html>
     const column = Math.max(2, Math.min(col, maxCol));
     const isConstant = kind === 'CONSTANT';
     const name = sfgrFreeName(isConstant ? 'CONST' : 'FIELD', sfgrUsedNames('field'), sfgrNameWidth());
-    const spec = isConstant
+    let spec = isConstant
       ? { type: 'D', values: { name: name, length: 4, line: line, column: column, output: 'Y' }, constant: 'Text' }
       : { type: 'D', values: { name: name, length: 10, line: line, column: column, inputAllowed: 'Y' } };
+    // E13b: WSU has no length column, and a constant of its own is a prompt with no field name
+    if (model.sfgr && model.sfgr.dialect === 'wsu') {
+      spec = isConstant
+        ? { type: 'D', values: { line: line, column: column, constantType: 'P' }, constant: 'Text' }
+        : { type: 'D', values: { name: name, line: line, column: column, inputAllowed: 'Y' } };
+    }
     commitSfgrChange((text) => SfgrWriter.insertSpec(text, { format: index, at: 'end' }, spec), (result) => {
       selectedHelpSourceLine = null;
       showFileProps = false;
@@ -5826,8 +5836,8 @@ const htmlTemplate = `<!DOCTYPE html>
     const maxRel = (rec.sfgr.columns132 ? 27 : 24) - start + 1;
     const maxCol = rec.sfgr.columns132 ? 132 : 80;
     let minLineDelta = -Infinity, maxLineDelta = Infinity, minColDelta = -Infinity, maxColDelta = Infinity;
-    // E13a: moving one element of a WSU array moves them all, so all of them are held inside the screen
-    const lines = fields.filter((f) => f.sfgr && f.sfgr.array).map((f) => f.sfgr.line);
+    // E13a: moving one element of a WSU array (or a prompt or its field) moves them all: all are held inside the screen
+    const lines = fields.filter((f) => f.sfgr && f.sfgr.linked).map((f) => f.sfgr.line);
     const all = lines.length ? fields.concat(rec.fields.filter((f) => f.sfgr && lines.indexOf(f.sfgr.line) >= 0)) : fields;
     all.forEach((f) => {
       const line = f.location.line, col = f.location.column, len = f.length || 1;
@@ -5848,8 +5858,8 @@ const htmlTemplate = `<!DOCTYPE html>
     fields.forEach((f) => {
       if (!f.sfgr || seen[f.sfgr.line]) return;
       seen[f.sfgr.line] = true;
-      // E13a: an array element sits away from the start the D specification holds; the start is what moves
-      const entry = f.sfgr.array ? sfgrDEntry(f.sfgr.line) : null;
+      // E13a: an array element or a prompted field sits away from the start the D specification holds; the start moves
+      const entry = f.sfgr.linked ? sfgrDEntry(f.sfgr.line) : null;
       const at = entry ? entry.numbers : f.location;
       moves.push({ line: f.sfgr.line, newLine: at.line + dLine, newColumn: at.column + dCol, oldLine: at.line, oldColumn: at.column });
     });
@@ -5916,7 +5926,7 @@ const htmlTemplate = `<!DOCTYPE html>
   // wraps onto more rows is resized in its panel).
   function sfgrAddResizeHandle(el, field, recordName) {
     if (selectedKeys.length !== 1 || !el.classList.contains('selected')) return;
-    if (field.nameType !== 'FIELD' || !field.sfgr || field.sfgr.array || field.lengthRaw == null) return;
+    if (field.nameType !== 'FIELD' || !field.sfgr || field.sfgr.linked || (model.sfgr && model.sfgr.dialect === 'wsu') || field.lengthRaw == null) return;
     if ((parseInt(el.getAttribute('data-height'), 10) || 1) > 1) return;
     const handle = document.createElement('div');
     handle.className = 'sfgr-resize-handle';
