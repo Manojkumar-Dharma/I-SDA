@@ -3110,7 +3110,7 @@ entries out. This epic reads them, starting with what stops a WSU array member f
 | E13b | **Constant types P, F, D** and WSU continuation (any non-blank in column 80, once). | E13a | Done | 0.19.9 |
 | E13c | **WSU S specification entries** (format ID, reset keyboard, enter mode, priority, preprocess, review and insert indicators) in the parser, diagnostics and format panel. | E13a | Done | 0.19.10 |
 | E13d | **WSU rules** (edit codes J Y Z, indicators 01 - 89, data types, attribute combinations). | E13a | Done | 0.19.11 |
-| E13e | **Field lengths of ordinary WSU fields** from C specifications and from the I specifications of the file definition members. | E13a | Open | - |
+| E13e | **Field lengths of ordinary WSU fields** from C specifications and from the I specifications of the file definition members. | E13a | In progress | - |
 | E13f | **WSU editing in the designer**, and a setting to force the dialect. | E13a | Open | - |
 
 ## Open questions
