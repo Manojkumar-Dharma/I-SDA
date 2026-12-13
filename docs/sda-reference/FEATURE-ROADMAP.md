@@ -63,6 +63,7 @@ never in columns 1-80 or the tag area.
 | [E10](#e10) | `CHCCTL` / `SFLCHCCTL` choice control values | E10a - E10f | E3f (E10f only) | Done | v0.14.0 |
 | [E11](#e11) | System/36 `DSPF36` (SFGR) source in the designer and the editor | E11a - E11l (E11g in four slices, E11g1 - E11g4) | E1, E2, E3, E5 (soft, for reuse) | Done | v0.19.0 |
 | [E12](#e12) | System/36 `DSPF36` follow-ups: what E11 left out (copy and paste, multi-select, fix-all, export, compile messages) | E12a - E12i | E11 | Open | - |
+| [E13](#e13) | System/36 WSU display formats in `DSPF36` source (arrays, E specifications, WSU columns) | E13a - E13f | E11 | Open | - |
 
 ### Suggested order
 
@@ -3095,6 +3096,22 @@ Round trip of `DBCSA` through Code for i (`dbcsa-downloaded.dspf36`): byte-for-b
 **What is there.** `sfgrDdsListing.js` reads a listing whose header says `Source member containing DDS . . . : $SFGR.WORK` (or text `Created-by-$SFGR`): every DDS line `SEQNBR REF A ...` gives REF, the SFGR source line it came from; a marker line `* CPDnnnn-***` under a DDS line is a message of that line; the Messages block gives the severity, the count and the text. A message becomes one diagnostic per SFGR line and id (CPD8018 is printed on both CLRL and ALWROL of a format, so a format gets one, not two), placed on the whole SFGR line; the severity follows the listing's own legend (0 - 9 information, 10 - 19 warning, 20 and up error). A message with no marker and severity below 10 (the completion message CPC7301) is not a diagnostic; one with severity 10 or more and no marker, or a reference past the source, is file-level. Ids are four alphanumerics after the prefix (CPD7B34). `collectCompileFeedback` takes this path for `CRTS36DSPF` when the fetched listing is of generated DDS and `$SFGR` printed no messages of its own; before, such a listing went through the plain DDS reader and ended as file-level messages on line 1. The counts agree with the Messages block on all four (15, 2, 2 and 3). Tests: `e12fSfgrDdsListing.test.js`.
 
 **Not done.** A message could mark the SFGR columns that made the DDS keyword (CPD8018 concerns the lines-to-clear and allow-roll entries of the S line), which needs the DDS-keyword-to-column table; CPD8018 is information noise on every format and is kept as a warning. Still wanted: a run where `$SFGR` passes and `CRTDSPF` fails, to confirm the marker and block of an error message (`dspfallfix.dspf36` in the same folder is the next candidate).
+
+## E13
+
+**System/36 WSU display formats**
+
+**Goal.** WSU (SC21-7905-2) codes its displays on S and D specifications whose columns differ from `$SFGR`'s. E11 left the WSU
+entries out. This epic reads them, starting with what stops a WSU array member from previewing.
+
+| ID | Sub-task and scope | Depends on | Status | Version |
+|----|--------------------|------------|--------|---------|
+| E13a | **WSU detection, D names and arrays, E specifications.** Tell WSU source from `$SFGR` source; field name columns 7 - 12; array columns 13 - 18; array length, entries and decimals from the E specification; draw every element; WSU program specification lines are not errors; a clear message where an array has no usable length. | E11 | In progress | - |
+| E13b | **Constant types P, F, D** and WSU continuation (any non-blank in column 80, once). | E13a | Open | - |
+| E13c | **WSU S specification entries** (format ID, reset keyboard, enter mode, priority, preprocess, review and insert indicators) in the parser, diagnostics and format panel. | E13a | Open | - |
+| E13d | **WSU rules** (edit codes J Y Z, indicators 01 - 89, data types, attribute combinations). | E13a | Open | - |
+| E13e | **Field lengths of ordinary WSU fields** from C specifications and from the I specifications of the file definition members. | E13a | Open | - |
+| E13f | **WSU editing in the designer**, and a setting to force the dialect. | E13a | Open | - |
 
 ## Open questions
 
