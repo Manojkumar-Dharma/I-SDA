@@ -84,6 +84,10 @@ structure. A generic **Keywords** tab remains the catch-all for anything without
 - In the text editor: rule diagnostics in the Problems panel, hover, an outline, go to definition and
   quick-fixes, and a fix-all over the file (`source.fixAll`) that applies only the safe ones. A failed `CRTS36DSPF`
   puts its `SYX` messages on the source lines.
+- System/36 **WSU** display format source is read too: arrays (with their E specifications), prompts (constant
+  types P, F, D), its own S and D columns and rules. Field lengths come from the columns, from C specifications,
+  or from a file definition member named by a T or M specification and saved beside the program under that name.
+  `isda.sfgr.dialect` (`auto`, `sfgr`, `wsu`) overrides the automatic choice between `$SFGR` and WSU.
 - DDS-only features (keyword pickers, add-from-database) are not shown for it, and DDS tooling never runs on it.
 
 **Canvas and editing**

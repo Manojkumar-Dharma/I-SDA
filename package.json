@@ -2,7 +2,7 @@
   "name": "i-sda",
   "displayName": "iSDA",
   "description": "Interactive visual designer for IBM i DDS display files (DSPF) \u2014 preview, click, drag, and edit fields with changes written straight back into the DDS source.",
-  "version": "0.19.12",
+  "version": "0.19.13",
   "publisher": "Manojkumar-IBMi",
   "icon": "images/icon.png",
   "engines": {
@@ -207,6 +207,13 @@
           "enumDescriptions": ["Not set: the connected job's DATSEP when connected, otherwise a slash.", "Slash", "Dash", "Period", "Comma", "Blank"],
           "default": "",
           "description": "Screen Designer: the date separator the preview draws for EDTCDE(Y) and EDTCDE(W) when no IBM i connection can supply the job's DATSEP. The connected job's DATSEP always wins; with neither, a slash (IBM's default) is used. It changes only the character drawn, never the field's width."
+        },
+        "isda.sfgr.dialect": {
+          "type": "string",
+          "enum": ["auto", "sfgr", "wsu"],
+          "enumDescriptions": ["Decide from what each source holds", "System/36 $SFGR source", "System/36 WSU display format source"],
+          "default": "auto",
+          "description": "How DSPF36 source is read. $SFGR and WSU use some columns differently; auto takes a source as WSU when it holds something only WSU has."
         },
         "isda.export.defaultFormat": {
           "type": "string",

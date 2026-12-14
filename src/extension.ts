@@ -223,6 +223,9 @@ const SfgrWsuFiles: {
   members(text: string): string[];
   matching(wanted: string[], names: string[], own: string): string[];
 } = require('./sfgrWsuFiles.js');
+// E13f: the isda.sfgr.dialect setting (the parser instance every SFGR module of the host uses).
+const SfgrParser: { setForcedDialect(value: unknown): void } = require('./sfgrParser.js');
+const sfgrDialectSetting = () => vscode.workspace.getConfiguration('isda').get<string>('sfgr.dialect', 'auto');
 // E11b: tells System/36 SFGR source (DSPF36) from DDS, so the DDS tooling below leaves SFGR alone.
 const SourceKind: {
   isSfgrSource(pathOrUri: string, text?: string | (() => string)): boolean;
@@ -624,6 +627,12 @@ export function activate(context: vscode.ExtensionContext): void {
     },
     onInternalErrors: (uri, errors) => console.warn('iSDA diagnostics: a rule failed on ' + uri.toString() + ': ' + errors.join('; ')),
   });
+  SfgrParser.setForcedDialect(sfgrDialectSetting());
+  context.subscriptions.push(vscode.workspace.onDidChangeConfiguration((e) => {
+    if (!e.affectsConfiguration('isda.sfgr.dialect')) return;
+    SfgrParser.setForcedDialect(sfgrDialectSetting());
+    diagnosticsHub.refreshAll();
+  }));
   diagnosticsHub.start();
   context.subscriptions.push(diagnosticsHub);
   // E2d: compile messages join the same collection (source CRTDSPF / CRTS36DSPF) and the same Problems panel.
@@ -2385,6 +2394,13 @@ class DspfDesignerEditorProvider implements vscode.CustomTextEditorProvider {
       }
     });
 
+    const sendSfgrDialect = () => {
+      if (isSfgrDocument(document)) webviewPanel.webview.postMessage({ type: 'sfgrDialect', value: sfgrDialectSetting() });
+    };
+    const sfgrDialectSub = vscode.workspace.onDidChangeConfiguration((e) => {
+      if (e.affectsConfiguration('isda.sfgr.dialect')) sendSfgrDialect();
+    });
+
     const messageSub = webviewPanel.webview.onDidReceiveMessage(async (msg) => {
       if (msg.type === 'applyEdit') {
         const fullRange = new vscode.Range(document.positionAt(0), document.positionAt(document.getText().length));
@@ -2431,6 +2447,7 @@ class DspfDesignerEditorProvider implements vscode.CustomTextEditorProvider {
         await sendCodeForIStatus();
         sendModTrackingConfig();
         sendMessageFiles();
+        sendSfgrDialect();
         await sendWsuDefinitions();
         sendExportSettings(webviewPanel.webview);
         // E2e: a designer opened (or reloaded) after a failed compile still shows the messages that are in the Problems panel.
@@ -2451,6 +2468,7 @@ class DspfDesignerEditorProvider implements vscode.CustomTextEditorProvider {
     webviewPanel.onDidDispose(() => {
       changeSub.dispose();
       saveSub.dispose();
+      sfgrDialectSub.dispose();
       messageSub.dispose();
       clearInterval(statusPollInterval);
       extChangeSub.dispose();

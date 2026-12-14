@@ -63,7 +63,7 @@ never in columns 1-80 or the tag area.
 | [E10](#e10) | `CHCCTL` / `SFLCHCCTL` choice control values | E10a - E10f | E3f (E10f only) | Done | v0.14.0 |
 | [E11](#e11) | System/36 `DSPF36` (SFGR) source in the designer and the editor | E11a - E11l (E11g in four slices, E11g1 - E11g4) | E1, E2, E3, E5 (soft, for reuse) | Done | v0.19.0 |
 | [E12](#e12) | System/36 `DSPF36` follow-ups: what E11 left out (copy and paste, multi-select, fix-all, export, compile messages) | E12a - E12i | E11 | Open | - |
-| [E13](#e13) | System/36 WSU display formats in `DSPF36` source (arrays, E specifications, WSU columns) | E13a - E13f | E11 | Open | - |
+| [E13](#e13) | System/36 WSU display formats in `DSPF36` source (arrays, E specifications, WSU columns) | E13a - E13f | E11 | Done | 0.19.13 |
 
 ### Suggested order
 
@@ -3111,7 +3111,7 @@ entries out. This epic reads them, starting with what stops a WSU array member f
 | E13c | **WSU S specification entries** (format ID, reset keyboard, enter mode, priority, preprocess, review and insert indicators) in the parser, diagnostics and format panel. | E13a | Done | 0.19.10 |
 | E13d | **WSU rules** (edit codes J Y Z, indicators 01 - 89, data types, attribute combinations). | E13a | Done | 0.19.11 |
 | E13e | **Field lengths of ordinary WSU fields** from C specifications and from the I specifications of the file definition members. | E13a | Done | 0.19.12 |
-| E13f | **WSU editing in the designer**, and a setting to force the dialect. | E13a | In progress | - |
+| E13f | **WSU editing in the designer**, and a setting to force the dialect. | E13a | Done | 0.19.13 |
 
 ## Open questions
 

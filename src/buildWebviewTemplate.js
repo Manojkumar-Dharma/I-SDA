@@ -5283,6 +5283,23 @@ const htmlTemplate = `<!DOCTYPE html>
       if (['', 'Z', 'B'].indexOf(t) < 0) return { error: 'Adjust/fill is blank, Z or B.' };
       return { value: t };
     }
+    // E13f: the array columns of a WSU D specification, each with a fixed width
+    if (key === 'elements') {
+      if (!/^[0-9]{1,2}$/.test(t) || Number(t) < 1) return { error: 'Elements per row or column is 1 - 99.' };
+      return { value: t.length < 2 ? '0' + t : t };
+    }
+    if (key === 'fill') {
+      if (t !== 'R' && t !== 'C') return { error: 'Fill direction is R or C.' };
+      return { value: t };
+    }
+    if (key === 'skip') {
+      if (!/^[0-9]$/.test(t)) return { error: 'Line skip is one digit.' };
+      return { value: t };
+    }
+    if (key === 'space') {
+      if (!/^[0-9]{1,2}$/.test(t)) return { error: 'Column space is 0 - 99.' };
+      return { value: t.length < 2 ? '0' + t : t };
+    }
     if (key === 'constantType') {
       if (['', 'C', 'M'].indexOf(t) < 0) return { error: 'Constant type is blank, C or M.' };
       return { value: t };
@@ -5346,8 +5363,13 @@ const htmlTemplate = `<!DOCTYPE html>
     html += sfgrTextRow('name', 'Name', isWsu ? '7 - 12' : '7 - 14', v.name || '', isWsu ? 6 : 8, isWsu ? 'WSU: up to 6 characters.' : 'Up to 8 characters; a reference for the program only.');
     if (entry.array) {
       // E13a: a WSU array has no length on its D specification; it is read from the E specification
-      html += '<div class="sfgr-note">WSU array: ' + esc(v.elements || '?') + (v.fill === 'C' ? ' per column' : ' per row') + ' (columns 13 - 18). ' +
-        'The element length comes from the E specification; edit the array columns in Raw source below.</div>';
+      // E13f: the array columns; the element length is on the E specification of the program
+      html += '<h3>Array</h3>';
+      html += sfgrTextRow('elements', 'Elements per row or column', '13 - 14', v.elements || '', 2, '1 - 99.');
+      html += sfgrSelectRow('fill', 'Fill direction', '15', [['R', 'Across the rows (R)'], ['C', 'Down the columns (C)']], v.fill || '');
+      html += sfgrTextRow('skip', 'Line skip', '16', v.skip || '', 1, 'Lines between the rows, 0 - 9.');
+      html += sfgrTextRow('space', 'Column space', '17 - 18', v.space || '', 2, 'Columns between elements, 0 - 99.');
+      html += '<div class="sfgr-note">The element length comes from the E specification of ' + esc(v.name || 'the array') + '.</div>';
     } else if (isWsu && !v.length) {
       // E13e: where the length of a WSU field comes from
       const size = sf.size;
@@ -9994,6 +10016,11 @@ const htmlTemplate = `<!DOCTYPE html>
       sourceText = msg.text;
       model = parseSource(sourceText);
       clearSelection();
+      render();
+    } else if (msg.type === 'sfgrDialect') {
+      // E13f: the isda.sfgr.dialect setting
+      SfgrParser.setForcedDialect(msg.value);
+      model = parseSource(sourceText);
       render();
     } else if (msg.type === 'wsuDefinitions') {
       wsuDefinitions = (msg.files || []).map((f) => f.text);

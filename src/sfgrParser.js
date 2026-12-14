@@ -249,9 +249,14 @@
     return read(7, 26).trim() === '' && /^[A-Z$#@]/.test(read(27, 32)) && /^[ \d]{9}$/.test(read(36, 44).replace(/^(.{7}) /, '$10'));
   }
 
+  // E13f: 'sfgr' or 'wsu' to read every DSPF36 source that way; anything else reads each by what it holds
+  var forced = '';
+  function setForcedDialect(value) { forced = value === 'sfgr' || value === 'wsu' ? value : ''; }
+
   /** 'wsu' when the source holds something only WSU source has: an array D specification, an E specification or a J
    *  specification, together with an S specification. Otherwise 'sfgr', which reads as it always has. */
   function detectDialect(lines) {
+    if (forced) return forced; // E13f: the isda.sfgr.dialect setting
     var display = false;
     var wsu = false;
     var continued = false; // the line before is a D line whose constant runs on: this line is text, not columns
@@ -886,6 +891,7 @@
     H_COLUMNS: H_COLUMNS,
     D_COLUMNS: D_COLUMNS,
     E_COLUMNS: E_COLUMNS,
+    setForcedDialect: setForcedDialect,
     WSU_S_COLUMNS: WSU_S_COLUMNS,
     sColumnsOf: sColumnsOf,
     promptOf: promptOf,
